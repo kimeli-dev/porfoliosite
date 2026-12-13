@@ -346,7 +346,8 @@
     // First leave out what nobody notices. Resizing takes a moment, so it waits until the car isn't in the middle of something.
     if (touch && !load.slow && load.level > 1) { load.ease(); slow = -1; return; }
     if (!load.slow && load.level < 3) { load.level++; slow = touch ? -.5 : -1; return; }
-    const ratio = view.renderer.getPixelRatio(); if (ratio <= .9 || work > (load.slow ? 24 : 9) || dive > 0 && dive < 1) return;
+    const ratio = view.renderer.getPixelRatio(); if (load.slow && !load.bare && (work > 16 || ratio <= .9)) { load.bare = true; slow = -1; return; }
+    if (ratio <= .9 || work > (load.slow ? 24 : 9) || dive > 0 && dive < 1) return;
     for (const s of touch ? Object.values(scenes) : [view]) if (s?.ready && s.renderer.getPixelRatio() > .9) { s.renderer.setPixelRatio(Math.max(.9, ratio * .8)); s.resize(); }
     slow = -1;
   };
@@ -470,7 +471,7 @@
   // Play a few moments of a scene behind the loading screen. The first time is always the slowest, and this way nobody sees it.
   const rehearse = async (name, moments) => { const s = scenes[name]; if (plain || calm || !s?.ready) return; for (const m of moments) { if (performance.now() - start > patience) return; s.update(m, 0); await new Promise(r => setTimeout(r, load.touch ? 24 : 0)); } };
   LOADER.step(.3); await ready('street'); await rehearse('street', [.3, .5, .68, .95, 1.1, 1.25, Street.HOLD, 1.5, 0]); paint(0);
-  if (load.touch && !load.slow && !calm && !plain && scenes.street?.ready && scenes.street.gauge()) load.ease();
+  if (load.touch && !calm && !plain && scenes.street?.ready && scenes.street.gauge() && !load.slow) load.ease();
   LOADER.step(.85);
   // The projects are built while the tower's lights come on, so that nobody waits for them.
   await LOADER.launch(() => { ink = draft ? -.12 : 1; then = performance.now(); paint(0); }, () => ready('exhibit'));

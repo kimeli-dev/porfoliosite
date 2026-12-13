@@ -356,13 +356,17 @@
   const load = { touch: matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 900, level: 0 }; if (load.touch) load.level = 1;
   /* Slow phones (`slow`) draw 30 pictures a second, evenly, with fewer lights and one car instead of two. Whether a phone is one shows in its
      memory, in how long a picture takes behind the loading screen, or later when pictures keep coming late (js/main.js). It is remembered for a week. */
-  load.slow = false;
+  load.slow = load.bare = false;
   load.ease = (keep = true) => {
     load.slow = true; load.level = 2; document.documentElement.classList.add('slow');
     if (keep) try { localStorage.setItem('slow', Date.now()); } catch { /* private browsing */ }
   };
   if (load.touch) try { if (navigator.deviceMemory <= 4 || Date.now() - localStorage.getItem('slow') < 6048e5) load.ease(false); } catch { /* private browsing */ }
-  const due = (view, every = 1 + load.level) => (view.beat = (view.beat || 0) + 1) % every === 0;
+  // With `bare`, the last resort, the ground is dry and only the shadows are renewed now and then.
+  const due = (view, every = 1 + load.level) => {
+    const now = (view.beat = (view.beat || 0) + 1) % every === 0; if (!load.bare) return now;
+    view.mirror.uniforms.uWet.value = 0; if (now) view.renderer.shadowMap.needsUpdate = true; return false;
+  };
 
   // The car hides much of the street, and its cabin hides much of the car. Drawn in that order, with the ground last, what is hidden costs next to nothing.
   const nearFirst = ({ car, flat }) => {
@@ -485,7 +489,7 @@
     gauge() {
       const gl = this.renderer.getContext(), dot = new Uint8Array(4), took = [];
       for (let i = 0; i < 7; i++) { const a = performance.now(); this.update(0, 0); const b = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot); took.push([b - a, performance.now() - a]); }
-      const mid = i => took.map(t => t[i]).sort((x, y) => x - y)[3]; this.took = [mid(0), mid(1)]; return mid(0) > 7 || mid(1) > 20;
+      const mid = i => took.map(t => t[i]).sort((x, y) => x - y)[3]; this.took = [mid(0), mid(1)]; if (mid(0) > 30 || mid(1) > 60) load.bare = true; return mid(0) > 7 || mid(1) > 20;
     }
 
     recolour(theme) {
@@ -605,7 +609,7 @@
       const wet = this.mirror.wet > 0 && this.plan < 1 && p < 1.48;
       // Seen through the windscreen, the reflections can be a few frames old.
       this.turn = (this.turn || 0) + 1;
-      const spare = load.level > 0 && p > HOLD, fresh = wet && !spare && (p < 1.1 ? due(this) : this.turn % (p < DRIVE[0] ? 4 + load.level * 2 : 2) === 0);
+      const spare = load.level > 0 && p > HOLD, fresh = wet && !spare && (p < 1.1 || load.bare ? due(this) : this.turn % (p < DRIVE[0] ? 4 + load.level * 2 : 2) === 0);
       if (fresh) this.mirror.draw(this.renderer, this.scene, this.camera, [...this.flat, this.lines, this.car.lights, this.car.shade, this.glow[1]]);
       // The car's own mirrors take turns, one small picture every other frame
       if (p > 0.74 && p < 1.48 && !spare && (load.level ? this.turn % (2 + load.level * 2) === 1 : this.turn % 2 || p > DRIVE[0])) {
