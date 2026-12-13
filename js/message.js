@@ -18,9 +18,25 @@
 
   const form = box.querySelector('form');
   box.querySelector('h2').textContent = M.title || 'Send me a message';
-  open.addEventListener('click', () => { box.showModal(); form.elements.name.focus(); });
+  // On a phone the form shows whole first; the keyboard comes when a box is tapped.
+  const touch = matchMedia('(pointer: coarse)').matches; box.tabIndex = -1;
+  const root = document.documentElement; root.classList.toggle('hand', touch);
+  open.addEventListener('click', () => { box.showModal(); root.classList.add('writing'); (touch ? box : form.elements.name).focus(); place(); });
+  // The keyboard covers the page without making it smaller, so the form moves up into the part that can still be seen.
+  const view = window.visualViewport, place = () => {
+    const typing = box.open && view && view.scale < 1.05 && view.height < document.documentElement.clientHeight - 120;
+    box.style.maxHeight = typing ? view.height - 16 + 'px' : ''; box.style.margin = typing ? '0 auto' : ''; box.style.bottom = typing ? 'auto' : '';
+    const area = form.elements.message; area.style.height = ''; // a smaller box to write in, when that keeps the button in sight
+    if (typing && box.scrollHeight > box.clientHeight) area.style.height = Math.max(44, area.offsetHeight - (box.scrollHeight - box.clientHeight)) + 'px';
+    box.style.top = typing ? view.offsetTop + Math.max(8, (view.height - box.offsetHeight) / 2) + 'px' : '';
+    if (typing && form.contains(document.activeElement)) document.activeElement.scrollIntoView({ block: 'nearest' });
+  };
+  for (const type of ['resize', 'scroll']) view?.addEventListener(type, place);
+  box.addEventListener('close', () => { root.classList.remove('writing'); place(); });
+  // The page behind doesn't scroll along
+  box.addEventListener('wheel', e => { const a = e.target.closest('textarea'); if (box.scrollHeight <= box.clientHeight && !(a && a.scrollHeight > a.clientHeight)) e.preventDefault(); }, { passive: false });
   box.querySelector('.close').addEventListener('click', () => box.close());
-  box.addEventListener('pointerdown', e => { if (e.target === box) box.close(); });
+  if (!touch) box.addEventListener('pointerdown', e => { if (e.target === box) box.close(); }); // a thumb beside the form would lose what was written
   form.addEventListener('submit', e => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(form));

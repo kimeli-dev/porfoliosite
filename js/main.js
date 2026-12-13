@@ -74,7 +74,8 @@
     steady = load.touch ? stage.offsetHeight : 0; const size = [innerWidth, steady || innerHeight, panel.clientWidth, panel.clientHeight].join();
     if (size !== last) { last = size; refit(); }
   };
-  const refit = () => { fitNames(); shatter?.set(); draft?.set(); arrange(); for (const k in scenes) if (!scenes[k]?.steps) scenes[k]?.resize(); setTitle(); fitCards(); };
+  let emptied = false; // the canvases were just emptied and need drawing once
+  const refit = () => { emptied = true; fitNames(); shatter?.set(); draft?.set(); arrange(); for (const k in scenes) if (!scenes[k]?.steps) scenes[k]?.resize(); setTitle(); fitCards(); };
   // On a small screen each app card takes the space between the menu and the project's name, and no more.
   const fitCards = () => {
     const short = upright() || innerHeight <= 500, tight = upright() && panel.clientHeight < 280; root.classList.toggle('fitted', short); root.classList.toggle('tight', tight);
@@ -308,8 +309,8 @@
   const frame = now => {
     requestAnimationFrame(frame); // asked for first, so that one bad frame can't stop the page
     const dt = clamp((now - then) / 1000 || .016, 0, .05); then = now;
-    // The scenes hold still for the moment the colours change, so the ring runs smoothly.
-    if (!LOADER.covered && !hold) { keepUp(dt); const t = performance.now(); paint(even(dt)); work += (performance.now() - t - work) * .1; } // resizing empties the canvas, so it comes before drawing
+    // The scenes hold still for the moment the colours change, so the ring runs smoothly, and behind the message form.
+    if (!LOADER.covered && !hold && (emptied || !root.classList.contains('writing'))) { emptied = false; keepUp(dt); const t = performance.now(); paint(even(dt)); work += (performance.now() - t - work) * .1; } // resizing empties the canvas, so it comes before drawing
   };
   // When the computer can't keep up, draw the scene in view with fewer pixels until it can.
   // It stays sharp enough to look right: never under 0.9 of the screen's own points.

@@ -399,6 +399,21 @@ article img { display: block; max-width: 100%; max-height: 34vh; margin-top: 22p
 .close:hover { background: var(--ink); color: var(--paper); }
 .send { min-height: 54px; border-radius: 15px; background: #d9430d; color: #fff; font: 700 18px/1 Archivo, Arial, sans-serif; }
 .send:hover { background: var(--ink); color: var(--paper); }
+.letter:focus { outline: none; }
+/* While it is open the page behind it is dark and holds still (js/message.js, js/main.js) */
+.letter::backdrop { background: color-mix(in srgb, var(--shade) 84%, transparent); }
+.writing.hand { overflow: hidden; }
+/* On a phone it is a small card, above the middle. iPhones zoom in on the page while you type in text under 16px, so there it is 16px. */
+@media (max-width: 600px), (max-height: 500px) {
+  .letter { width: min(290px, calc(100vw - 32px)); border-radius: 18px; }
+  .letter form { gap: 9px; padding: 13px 14px 14px; }
+  .letter h2 { font-size: 20px; } .letter label { gap: 3px; font-size: 13px; }
+  .letter input, .letter textarea { padding: 5px 10px; border-width: 1px; border-radius: 9px; font-size: 14.5px; } .letter textarea { height: 66px; resize: none; }
+  @supports (-webkit-touch-callout: none) { .letter input, .letter textarea { font-size: 16px; } }
+  .letter .close { position: relative; width: 30px; height: 30px; border-radius: 9px; } .letter .close::after { content: ''; position: absolute; inset: -8px; } .letter .close svg { width: 15px; height: 15px; }
+  .letter .send { min-height: 42px; border-radius: 11px; font-size: 15px; }
+}
+@media (max-width: 600px) and (min-height: 501px) { .letter { margin-top: 13vh; } }
 
 /* Phones and narrow panes */
 @media (max-width: 820px) and (max-aspect-ratio: 1/1) {
