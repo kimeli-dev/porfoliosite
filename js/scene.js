@@ -513,7 +513,7 @@
         [0.80, 8.6, 2.3, 18.4, -0.4, 1.5, LANE, lens(30)],
         [0.90, 0.6, 2, 16.6, 0, 1.25, LANE + 0.6, lens(30)],
         // Into the open car it goes from above, over the side, so that it keeps clear of the raised door.
-        ...open ? [[1.00, -2.3, 3.1, 12.9, 0.2, 0.95, LANE + 0.4, lens(40)], [1.09, -1.15, 2.45, 9.9, 0.75, 1.05, LANE + 0.15, lens(52)]]
+        ...open ? [[1.00, -2.3, 3.1, 12.9, 0.2, 0.95, LANE + 0.4, lens(40)], [1.09, -0.8, 2.4, 10.25, 0.75, 1.05, LANE + 0.15, lens(52)]]
           : [[1.00, -1.5, 2.95, 13.3, 0.1, 0.95, LANE + 0.6, lens(38)], [1.09, -0.45, 1.66, 10.6, 0.85, 1.12, LANE + 0.12, lens(50)]],
         [1.19, eye[0] - 0.08, eye[1] + 0.04, eye[2] + 0.04, 1, 1.2, LANE + 0.2, lens(60)],
         [HOLD, eye[0], eye[1], eye[2] - 0.2, 1, 1.24, LANE + 0.06, lens(54)],
@@ -572,7 +572,7 @@
 
       // Its door, the light inside and the two screens
       const inside = p > 0.85, wake = span(p, ...WAKE), lamp = this.bulbs[this.bulbs.length - 1];
-      car.enter(inside || car.open && parked); car.door(ease(span(p, ...DOOR)) * (1 - ease(span(p, ...SHUT)))); car.beam(span(p, 0.93, 1.02) * (1 - span(p, 1.06, 1.14)) * (dark ? 0.95 : 0.6));
+      car.enter(inside || car.open && parked); car.unlock?.(ease(span(p, 0.85, 0.885)) * (1 - ease(span(p, 1.0, 1.04)))); car.door(ease(span(p, ...DOOR)) * (1 - ease(span(p, ...SHUT)))); car.beam(span(p, 0.93, 1.02) * (1 - span(p, 1.06, 1.14)) * (dark ? 0.95 : 0.6));
       if (inside) {
         // The lamp in the roof comes on with the door and dims once it is shut, when the light round the cabin takes over.
         lamp.position.set(-0.1 + this.driven(p), 1.78, LANE); lamp.intensity = (dark ? 4.6 : 3.4) * span(p, 0.88, 0.96) * (1 - 0.55 * span(p, 1.25, 1.38)); lamp.distance = 5;

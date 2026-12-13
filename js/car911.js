@@ -252,7 +252,7 @@
       const add = (g, m, into = shell) => { const o = new T.Mesh(g, m); into.add(o); return o; };
       add(hull.g, coats[1]); add(top.g, coats[2]);
       // Everything fixed to the driver's door goes in `door`, which keeps the car's own measurements but turns about the hinge.
-      const hinge = new T.Group(), door = new T.Group(), LOW = open ? .5 : 0; hinge.rotation.order = 'YXZ'; hinge.position.set(.68, LOW, .83); door.position.set(-.68, -LOW, -.83); hinge.add(door); shell.add(hinge);
+      const hinge = new T.Group(), door = new T.Group(), AXIS = open ? [.715, .862, .8] : [.68, 0, .83]; hinge.rotation.order = 'YXZ'; hinge.position.set(...AXIS); door.position.set(...AXIS.map(v => -v)); hinge.add(door); shell.add(hinge);
 
       // Lay something flat on the bodywork, wherever the ray from `from` along `way` meets it.
       const target = new T.Mesh(hull.g, new T.MeshBasicMaterial({ side: T.DoubleSide })), ray = new T.Raycaster();
@@ -315,6 +315,46 @@
       P.headlights(car, 3.05, 1.05, .95);
       if (open) spyder({ add, mats, make, car, shell });
       shell.traverse(o => { if (o.isMesh && !wheels.includes(o.parent)) o.castShadow = !o.userData.clear; }); { const keep = [...car.mirrors.map(m => m.glass), ...(car.far ? [car.far, car.pane] : [])]; P.weld(shell, { keep }); P.weld(door, { keep }); }
+      /* Everything that shows once a door of the open car is up: painted edges on the door and round the opening, a rubber seal, the hinge arm,
+         a gas strut that draws out as the door rises, and a handle that comes out of its slot first. */
+      const raised = () => {
+        const { room } = car.inside, ease = x => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k); }, coat = make({ ...paint, side: T.DoubleSide }); coats.push(coat);
+        // Round the door, from its top front corner down, back along the sill and up: the same line as in `body` above
+        const front = y => .74 - .07 * ease((y - .3) / .55), latch = y => -.5 - .05 * ease((y - .35) / .51) + .2 * (1 - ease((y - .25) / .27)), low = .257, high = .862, path = [];
+        for (let i = 0; i <= 16; i++) { const y = high + (low - high) * i / 16; path.push([front(y), y]); } for (let i = 1; i < 8; i++) path.push([front(low) + (latch(low) - front(low)) * i / 8, low]); for (let i = 0; i <= 24; i++) { const y = low + (high - low) * i / 24; path.push([latch(y), y]); }
+        // Only the skin round the door is measured; the whole body would take ten times as long.
+        const near = new T.Mesh(new T.BufferGeometry(), target.material), all = hull.g.attributes.position, order = hull.g.index, some = [];
+        for (let i = 0; i < order.count; i += 3) { const a = order.getX(i); if (all.getZ(a) > .7 && all.getX(a) > -.7 && all.getX(a) < .9) some.push(a, order.getX(i + 1), order.getX(i + 2)); }
+        near.geometry.setAttribute('position', all); near.geometry.setIndex(some);
+        const measure = (x, y) => { ray.set(new T.Vector3(x, y, 3), new T.Vector3(0, 0, -1)); return ray.intersectObject(near)[0]?.point.z ?? .86; };
+        const skin = path.map(([x, y]) => measure(x, y) - .004), mid = [.07, .57];
+        const strip = (m, into, ...rows) => { const pos = [], index = [], n = path.length; rows.forEach((row, j) => path.forEach((p, i) => { pos.push(...row(p, i)); if (i && j) { const b = j * n + i, a = b - n; index.push(a - 1, a, b - 1, a, b, b - 1); } })); const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new T.BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setIndex(index); g.computeVertexNormals(); return add(g, m, into); };
+        const inward = ([x, y], d) => { const l = Math.hypot(mid[0] - x, mid[1] - y); return [x + (mid[0] - x) / l * d, y + (mid[1] - y) / l * d]; };
+        strip(coat, door, (p, i) => [...inward(p, .003), skin[i]], p => [...inward(p, .003), .765], p => [...inward(p, .012), .757], p => [...inward(p, .13), .754]);
+        strip(coat, room, (p, i) => [...inward(p, -.003), skin[i] - .002], p => [...inward(p, -.003), .722], p => [...inward(p, .008), .712], p => [...inward(p, .008), .69]);
+        add(new T.TubeGeometry(new T.CatmullRomCurve3(path.map(p => new T.Vector3(...inward(p, .012), .715))), 160, .0085, 8), mats.rubber, room);
+        // Latch on the door's back edge and the pin it closes on
+        add(COCKPIT.slab(.014, .085, .04, .008, .004).translate(latch(.6) + .006, .6, .79), mats.steel, door); add(new T.CylinderGeometry(.007, .007, .05, 16).rotateZ(Math.PI / 2).translate(latch(.6) + .006, .6, .775), mats.alloy, room); add(COCKPIT.slab(.008, .07, .05, .01, .003).translate(latch(.6) - .002, .6, .772), mats.steel, room);
+        // Hinge: a drum on the body, an arm on the door
+        const [hx, hy] = AXIS; add(new T.CylinderGeometry(.034, .034, .07, 40).rotateX(Math.PI / 2).translate(hx - .02, hy - .02, .745), mats.gun, room); add(new T.CylinderGeometry(.017, .017, .085, 28).rotateX(Math.PI / 2).translate(hx - .02, hy - .02, .745), mats.alloy, room);
+        add(COCKPIT.slab(.3, .05, .022, .02, .005).rotateZ(.62).translate(hx - .13, hy - .105, .742), mats.gun, door); for (const k of [.07, .17, .24]) add(new T.CylinderGeometry(.008, .008, .03, 6).rotateX(Math.PI / 2).translate(hx - .02 - k * .81, hy - .025 - k * .58, .738), mats.alloy, door);
+        // The strut: its ends stay where they are fixed, the rod slides out of the tube
+        const foot = new T.Vector3(.69, .4, .735), fixed = new T.Vector3(.4, .63, .735), tip = new T.Vector3(), way = new T.Vector3(), up = new T.Vector3(0, 1, 0), strut = new T.Group(), rod = new T.Group(); room.add(strut); strut.add(rod);
+        add(new T.CylinderGeometry(.0145, .0145, .33, 24).translate(0, .175, 0), mats.gloss, strut); add(new T.CylinderGeometry(.016, .016, .02, 24).translate(0, .335, 0), mats.alloy, strut); add(new T.SphereGeometry(.02, 20, 14), mats.steel, strut);
+        add(new T.CylinderGeometry(.0075, .0075, .42, 20).translate(0, -.21, 0), mats.alloy, rod); add(new T.SphereGeometry(.018, 20, 14), mats.steel, rod); strut.position.copy(foot);
+        // Handle
+        const grip = new T.Group(), gz = measure(-.3, .749); door.add(grip);
+        add(COCKPIT.slab(.192, .025, .02, .011, .006).translate(-.3, .7485, gz - .009), coat, grip); for (const x of [-.36, -.24]) add(new T.BoxGeometry(.012, .012, .06).translate(x, .7485, gz - .045), mats.alloy, grip);
+        const glow = add(new T.BoxGeometry(.17, .005, .004).translate(-.3, .7485, gz + .0015), new T.MeshBasicMaterial({ color: '#eef0ff' }), door);
+        car.unlock = k => { grip.position.z = .03 * k; glow.visible = k > .02; };
+        car.door = k => {
+          // First it lets go and moves out a little, then it rises, goes slightly too far and settles.
+          const free = ease(k / .16), rise = ease((k - .08) / .8), spring = Math.sin(Math.PI * Math.min(1, Math.max(0, (k - .8) / .2))) * .045;
+          hinge.rotation.set(rise * .17, free * .075 + rise * .09, -(free * .02 + rise * 1.4 + spring)); hinge.updateMatrix();
+          tip.copy(fixed).sub(hinge.position).applyMatrix4(hinge.matrix); way.copy(tip).sub(foot); rod.position.y = way.length(); strut.quaternion.setFromUnitVectors(up, way.normalize()); strut.visible = k > .01;
+        };
+        car.unlock(0); car.door(0);
+      };
       if (cabin) {
         const skins = new T.Group(), lining = { color: 0x24252f, roughness: .85, clearcoat: .01, envMapIntensity: .35, side: T.BackSide }, three = { value: 3 }, two = { value: 2 };
         // (the markings need a trace of clearcoat, or their shader does not compile)
@@ -333,7 +373,8 @@
         // The open car can be looked into from anywhere. From far away a few plain shapes stand in for the cabin.
         car.enter = on => { split.value = on || open ? 1 : 0; inside.room.visible = on; skins.visible = on || open; if (open) car.far.visible = !on; };
         // The open car's doors move out a little and swing up in front of the windscreen.
-        car.door = k => { if (open) hinge.rotation.set(k * .26, Math.sin(Math.min(1, k * 2.2) * Math.PI / 2) * .2, -k * 1.12); else hinge.rotation.y = k * 1.12; };
+        // They turn about the top front corner, so that the raised door stands clear of the wing and leaves the way in free.
+        if (open) raised(); else car.door = k => { hinge.rotation.y = k * 1.12; };
         // A lamp under the door writes the name on the road. `k` is how bright.
         const sign = COCKPIT.beam(PORTFOLIO.name); sign.position.set(-.3, .035, 1.17); shell.add(sign);
         car.beam = k => { sign.visible = k > .003; sign.material.uniforms.uOn.value = k; };

@@ -173,6 +173,36 @@
     for (const x of [L, R]) sewn(g, [[x, back ? y(neck - .02) : 0], [x, h]]);
     g.fillStyle = INK; g.fillRect(0, 0, w * .06, h); g.fillRect(w * .94, 0, w * .06, h); for (const x of [w * .075, w * .925]) sewn(g, [[x, back ? y(.6) : 0], [x, h]], THREAD, 2.4);
   });
+  /* The open car's bucket seats: quilted in the middle, a band of colour down each side of it, smooth bolsters with a seam across,
+     and a headrest with the car's name sewn on. With `height` it gives how far each part stands out instead, so that light catches the folds. */
+  const bucket = (back, height, size = height ? .5 : 1) => picture(768 * size, 1152 * size, g => {
+    const w = 768, h = 1152; g.scale(size, size);
+    const L = w * .27, R = w * .73, y = t => h * (1 - t), neck = back ? .7 : 1.1, top = back ? y(neck) : 0, grey = v => `rgb(${v},${v},${v})`;
+    g.fillStyle = height ? grey(150) : '#31333f'; g.fillRect(0, 0, w, h); if (!height) grain(g, w, h, 3000, .08);
+    // The quilt: diamonds, each a small cushion with thread round it
+    g.save(); g.beginPath(); g.rect(L, top, R - L, h - top); g.clip(); g.fillStyle = height ? grey(60) : '#1b1c25'; g.fillRect(L, top, R - L, h);
+    const a = (R - L) / 5, b = a * 1.25;
+    for (let j = -1; j * b / 2 < h + b; j++) for (let i = -1; i < 7; i++) {
+      const cx = L + (i + (j % 2 ? .5 : 0)) * a, cy = j * b / 2, k = g.createRadialGradient(cx, cy, 0, cx, cy, b * .5), shape = s => { g.beginPath(); g.moveTo(cx, cy - b / 2 * s); g.lineTo(cx + a / 2 * s, cy); g.lineTo(cx, cy + b / 2 * s); g.lineTo(cx - a / 2 * s, cy); g.closePath(); };
+      if (height) { k.addColorStop(0, grey(215)); k.addColorStop(.55, grey(170)); k.addColorStop(1, grey(60)); } else { k.addColorStop(0, '#353746'); k.addColorStop(.6, '#262833'); k.addColorStop(1, '#14151c'); }
+      g.fillStyle = k; shape(1); g.fill(); if (!height) { g.strokeStyle = THREAD; g.globalAlpha = .75; g.lineWidth = 2; g.setLineDash([7, 5]); shape(.93); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
+    }
+    g.restore();
+    const line = (points, wide, colour) => { g.strokeStyle = colour; g.lineWidth = wide; g.lineJoin = 'round'; g.beginPath(); points.forEach(([x, q], i) => i ? g.lineTo(x, q) : g.moveTo(x, q)); g.stroke(); };
+    // Bolsters: a seam across each, and shade where they fold into the middle
+    for (const s of [-1, 1]) {
+      const x = s < 0 ? L : R, out = x + s * w * .27;
+      if (!height) { const k = g.createLinearGradient(x, 0, out, 0); k.addColorStop(0, 'rgba(0,0,0,.6)'); k.addColorStop(.22, 'rgba(0,0,0,0)'); k.addColorStop(.6, 'rgba(255,255,255,.05)'); k.addColorStop(1, 'rgba(0,0,0,.5)'); g.fillStyle = k; g.fillRect(Math.min(x, out), top, Math.abs(out - x), h); }
+      for (const t of back ? [.3, .52] : [.5]) { const seam = [[x + s * 26, y(t)], [x + s * w * .14, y(t + .025)], [out, y(t + .02)]]; line(seam, 7, height ? grey(40) : 'rgba(0,0,0,.6)'); if (!height) for (const d of [-9, 9]) sewn(g, seam.map(([q, r]) => [q, r + d]), THREAD, 1.8); }
+      // The band of colour beside the quilt
+      const band = [[x + s * 11, top], [x + s * 11, h]]; line(band, 30, height ? grey(40) : '#0c0c11'); line(band, 22, height ? grey(225) : '#f0b41c'); if (!height) { line(band.map(([q, r]) => [q - s * 7, r]), 3, 'rgba(255,255,255,.22)'); line(band.map(([q, r]) => [q + s * 8, r]), 4, 'rgba(90,40,0,.35)'); sewn(g, band.map(([q, r]) => [q + s * 25, r]), THREAD, 2.2); }
+    }
+    if (back) {
+      // The headrest, between the two openings for the belts
+      const k = g.createLinearGradient(0, 0, 0, y(neck)); k.addColorStop(0, '#2a2c38'); k.addColorStop(1, '#1c1d26'); g.fillStyle = height ? grey(165) : k; g.fillRect(0, 0, w, y(neck)); const edge = [[0, y(neck)], [w, y(neck)]]; line(edge, 9, height ? grey(30) : 'rgba(0,0,0,.7)'); if (!height) sewn(g, [[0, y(neck) - 12], [w, y(neck) - 12]], THREAD, 2.4);
+      if (!height) { g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '800 74px Archivo, Arial, sans-serif'; g.fillStyle = 'rgba(0,0,0,.6)'; g.fillText(badge, w / 2, y(.868) + 3); g.fillStyle = '#f0b41c'; g.fillText(badge, w / 2, y(.868)); g.font = '700 24px Archivo, Arial, sans-serif'; g.fillText('S P Y D E R', w / 2, y(.822)); }
+    }
+  });
   const carbon = () => {
     const t = picture(64, 64, g => { for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { const over = (x + y) % 4 < 2, k = over ? g.createLinearGradient(x * 16, 0, x * 16 + 16, 0) : g.createLinearGradient(0, y * 16, 0, y * 16 + 16); k.addColorStop(0, '#101014'); k.addColorStop(.5, over ? '#4a4b55' : '#26272e'); k.addColorStop(1, '#101014'); g.fillStyle = k; g.fillRect(x * 16, y * 16, 16, 16); } });
     t.wrapS = t.wrapT = 1000; /* RepeatWrapping */ t.repeat.set(22, 22); return t;
@@ -240,6 +270,8 @@
       const hide = make({ color: TAN, roughness: .52, envMapIntensity: .6, ...two }), soft = make({ color: 0x1d1e26, roughness: .68, envMapIntensity: .65, ...two }), carpet = make({ color: 0x17171e, roughness: 1, envMapIntensity: .12, ...two }), satin = make({ color: 0x5a5c68, roughness: .45, metalness: .55, envMapIntensity: .9, ...two });
       const stitch = make({ color: THREAD, roughness: .7 }), weave = make({ map: carbon(), roughness: .25, clearcoat: 1, clearcoatRoughness: .05, ...two }), pleat = make({ map: quilt(), roughness: .5, envMapIntensity: .6, ...two }), grille = make({ map: mesh(), roughness: .5, metalness: .4, ...two });
       const bolt = make({ map: leather(true), roughness: .5, envMapIntensity: .6, ...two }), cushion = make({ map: leather(false), roughness: .5, envMapIntensity: .6, ...two }), belt = make({ color: 0x30313c, roughness: .8, ...two }), mark = make({ color: 0xd8481c, roughness: .5, ...two }), looking = make({ color: 0x8c92ad, metalness: 1, roughness: .07, envMapIntensity: 1.1 });
+      if (open) for (const [m, back] of [[bolt, true], [cushion, false]]) { m.map.dispose(); m.map = bucket(back); m.bumpMap = bucket(back, true); m.bumpMap.colorSpace = ''; m.bumpScale = 6; m.roughness = .58; }
+      const strap = open && make({ color: 0xe6ac1e, roughness: .75, envMapIntensity: .4, ...two });
       const lit = (map, more) => new T.MeshBasicMaterial({ map, fog: false, ...more }), clear = { transparent: true, depthWrite: false };
       const tube = (points, r, m, into, n = 40, closed = false) => add(new T.TubeGeometry(new T.CatmullRomCurve3(points.map(p => new T.Vector3(...p)), closed), n, r, 8, closed), m, into);
       const flush = (w, h, at) => new T.PlaneGeometry(w, h).rotateY(-Math.PI / 2).translate(...at); // a picture facing the seats
@@ -259,26 +291,41 @@
       for (const [z, w, h] of [[.28, .05, .1], [.375, .08, .07], [.475, .045, .15]]) { add(slab(w, h, .012, .012, .004).rotateY(-Math.PI / 2).rotateZ(-.55).translate(.69, .37, z), mats.alloy); for (let i = -1; i <= 1; i++) add(new T.BoxGeometry(.006, .006, w * .8).translate(.681 - i * h * .16, .37 + i * h * .25, z), mats.rubber); }
 
       // Sports seats, each in one piece from the hips to the headrest
-      const wide = [[.195], [.228], [.24], [.243], [.238], [.215], [.165], [.128], [.112]], seats = {}, across = u => Math.sin((u - .5) * Math.PI);
+      const wide = open ? [[.205], [.238], [.246], [.242], [.246], [.254], [.232], [.158], [.122]] : [[.195], [.228], [.24], [.243], [.238], [.215], [.165], [.128], [.112]], deep = open ? 1.35 : 1, rest = open ? -.395 : -.43, lean = t => open ? .12 + .06 * t : .2 + .1 * t, /* the open car's stand more upright, clear of the cover behind them */ seats = {}, across = u => Math.sin((u - .5) * Math.PI);
       for (const z of [-SIDE, SIDE]) {
         const seat = seats[z] = new T.Group(); room.add(seat);
         const cap = k => Math.sqrt(Math.max(0, 1 - Math.pow(clamp(k), 2)));
         const back = (s, t, front) => { // s from -1 to 1 across, t up
           const e = cap(1 - t / .05) * cap((t - .93) / .07), w = bend(wide, t)[0] * (.82 + .18 * e), k = Math.abs(s), round = Math.sqrt(Math.max(0, 1 - Math.pow(k, 7))), wings = 1 - smooth(.5, .8, t);
-          const x = front ? (.05 + .012 * Math.sin(t * 5) + .085 * wings * smooth(.46, .78, k) + .012 * (1 - wings)) * round * e : -.055 * Math.sqrt(Math.max(0, 1 - Math.pow(k, 4))) * e, y = t * .82, a = .2 + .1 * t, c = Math.cos(a), n = Math.sin(a);
-          return [-.43 + x * c - y * n, .42 + y * c + x * n, z + s * w];
+          const x = front ? (.05 + .012 * Math.sin(t * 5) + .085 * deep * wings * smooth(.46, .78, k) + (open ? .06 * smooth(.5, .62, t) * (1 - smooth(.7, .8, t)) * smooth(.45, .8, k) + .03 * smooth(.76, .84, t) : 0) + .012 * (1 - wings)) * round * e : -.055 * Math.sqrt(Math.max(0, 1 - Math.pow(k, 4))) * e, y = t * .82, a = lean(t), c = Math.cos(a), n = Math.sin(a);
+          return [rest + x * c - y * n, .42 + y * c + x * n, z + s * w];
         };
         const base = (s, t, top) => { // t from the back to the knees
           const e = cap((t - .86) / .14), w = .243 - .015 * t, k = Math.abs(s), round = Math.sqrt(Math.max(0, 1 - Math.pow(k, 7)));
-          const y = top ? (.075 + .02 * Math.sin(t * 3) + .075 * (1 - .55 * smooth(.6, 1, t)) * smooth(.46, .78, k)) * round * (.25 + .75 * e) : -.1 * Math.sqrt(Math.max(0, 1 - Math.pow(k, 6))) * (.5 + .5 * e);
+          const y = top ? (.075 + .02 * Math.sin(t * 3) + .075 * deep * (1 - .55 * smooth(.6, 1, t)) * smooth(.46, .78, k)) * round * (.25 + .75 * e) : -.1 * Math.sqrt(Math.max(0, 1 - Math.pow(k, 6))) * (.5 + .5 * e);
           return [-.47 + .55 * t, .375 + .045 * t + y, z + s * w];
         };
         for (const [f, m] of [[back, bolt], [base, cushion]]) {
-          add(loft(44, 56, (u, v) => f(across(u), v, true), (u, v) => [.5 + across(u) / 2, v]), m, seat); add(loft(18, 40, (u, v) => f(across(u), v, false)), soft, seat);
+          add(loft(44, 56, (u, v) => f(across(u), v, true), (u, v) => [.5 + across(u) / 2, v]), m, seat); add(loft(18, 40, (u, v) => f(across(u), v, false), (u, v) => [u * .5, v]), open ? weave : soft, seat);
           for (const s of [-1, 1]) tube(Array.from({ length: 22 }, (_, i) => f(s, .02 + i / 21 * .95, true)), .0042, stitch, seat, 70);
         }
         add(slab(.5, .07, .4, .03, .015).translate(-.2, .3, z), mats.gloss, seat);
+        if (open) {
+          // A racing harness: over the shoulders through the openings under the headrest, and up from the hips to one buckle
+          const on = (s, t, lift) => { const p = back(s, t, true), q = lean(t); return [p[0] + lift * Math.cos(q), p[1] + lift * Math.sin(q), p[2]]; }, seatTop = (s, t, lift) => { const p = base(s, t, true); return [p[0], p[1] + lift, p[2]]; };
+          const ribbon = (path, w, way) => { add(loft(2, 60, (u, v) => { const p = bend(path, v), d = u - .5; return [p[0] + way[0] * d * w, p[1] + way[1] * d * w, p[2] + way[2] * d * w]; }), strap, seat); };
+          const buckle = seatTop(0, .38, .022);
+          for (const s of [-1, 1]) {
+            ribbon([on(s * .47, .715, -.02), on(s * .46, .69, .012), on(s * .42, .6, .012), on(s * .36, .48, .016), on(s * .28, .34, .02), on(s * .19, .21, .03), on(s * .1, .12, .045), [buckle[0], buckle[1], z + s * .012]], .044, [0, 0, 1]);
+            ribbon([seatTop(s * .5, .12, -.02), seatTop(s * .46, .18, .006), seatTop(s * .36, .25, .012), seatTop(s * .2, .33, .016), [buckle[0], buckle[1], z + s * .02]], .042, [1, .1, 0]);
+            // The opening, with its frame, and the adjuster halfway down
+            const hole = on(s * .47, .715, .004); add(slab(.012, .034, .082, .014, .004).rotateZ(.16).translate(...hole), mats.gloss, seat); add(new T.TorusGeometry(.5, .06, 10, 40).rotateY(Math.PI / 2).scale(.07, .042, .09).rotateZ(.16).translate(hole[0] + .006, hole[1], hole[2]), mats.alloy, seat);
+            add(slab(.008, .034, .054, .006, .003).rotateZ(.15).translate(...on(s * .36, .48, .022)), mats.alloy, seat);
+          }
+          add(new T.CylinderGeometry(.034, .036, .016, 36).rotateZ(-.1).translate(buckle[0], buckle[1] + .006, z), mats.gloss, seat); add(new T.CylinderGeometry(.024, .024, .02, 6).rotateZ(-.1).translate(buckle[0], buckle[1] + .008, z), mark, seat);
+        }
         // Belt and buckle
+        if (open) continue;
         const o = Math.sign(z), run = [[-.52, 1.1, z + o * .235], [-.5, .9, z + o * .262], [-.47, .66, z + o * .275], [-.42, .4, z + o * .27]];
         add(loft(1, 24, (u, v) => { const p = bend(run, v); return [p[0] + (u - .5) * .046, p[1] + (u - .5) * .01, p[2] + .003 * Math.sin(v * 9)]; }), belt); add(slab(.05, .075, .012, .01, .003).translate(-.47, .7, z + o * .282), mats.alloy);
         add(slab(.03, .09, .03, .008, .005).rotateZ(.3).translate(-.36, .5, z - o * .262), mats.gloss, seat); add(new T.BoxGeometry(.022, .006, .022).rotateZ(.3).translate(-.374, .545, z - o * .262), mark, seat);
@@ -371,7 +418,7 @@
 
       pack();
       // Getting in: the wheel swings down and the seat slides forward to meet the driver. k from 0 to 1.
-      const settle = k => { column.rotation.x = -.38 - .3 * (1 - k); column.position.y = .835 + .035 * (1 - k); seats[SIDE].position.x = -.09 * (1 - k); };
+      const settle = k => { column.rotation.x = -.38 - .3 * (1 - k); column.position.y = .835 + .035 * (1 - k); seats[SIDE].position.x = open ? 0 : -.09 * (1 - k); };
       const white = new T.Color('#ffffff'), ambience = (sweep, time, colour, bright) => { U.uSweep.value = sweep; U.uTime.value = time; U.uColor.value.set(colour).lerp(white, .12); U.uBright.value = bright; };
       settle(0); return { room, screen, dials, wheel, mirror, settle, ambience };
     }

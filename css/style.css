@@ -55,17 +55,16 @@ header nav a { min-height: 44px; border-radius: 10px; }
 nav a:hover { background: color-mix(in srgb, var(--ink) 14%, transparent); }
 nav a[aria-current], nav a[aria-current]:hover { background: var(--ink); color: var(--paper); }
 
-/* How far down the page you are: a bright line along the right edge. js/page.js sets --k, from 0 to 100.
-   While you scroll it grows, glows and says the percentage. */
-.progress { --k: 0; --w: 6px; position: fixed; z-index: 25; right: 10px; top: 92px; bottom: 28px; width: var(--w); pointer-events: none; opacity: .85; transition: opacity .35s; }
-.progress i { position: absolute; inset: 0; overflow: hidden; border-radius: 9px; background: rgba(12, 10, 44, .55); box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .5), 0 1px 8px rgba(8, 6, 40, .5); transition: transform .3s cubic-bezier(.2, .8, .3, 1.3); }
-.progress i::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(#ff5fa8, #ffb13d 55%, #ffe86b); transform: translateY(calc(var(--k) * 1% - 100%)); transition: transform .18s linear; }
+/* How far down the page you are: a thin line along the right edge, in the violet of the sky. js/page.js sets --k, from 0 to 100.
+   It is faint at rest and clears up while you scroll. */
+.progress { --k: 0; --w: 3px; --from: #7f78ff; --to: #c3bcff; position: fixed; z-index: 25; right: 8px; top: 92px; bottom: 28px; width: var(--w); pointer-events: none; opacity: .5; transition: opacity .4s; }
+html:not(.dark) .progress { --from: #8b84f5; --to: #4b43d6; }
+.progress i { position: absolute; inset: 0; overflow: hidden; border-radius: 9px; background: color-mix(in srgb, var(--from) 28%, transparent); }
+.progress i::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(var(--from), var(--to)); transform: translateY(calc(var(--k) * 1% - 100%)); transition: transform .18s linear; }
 /* As tall as the line, so that moving it by a percentage follows the end of the colour. */
 .progress b { position: absolute; inset: 0; transform: translateY(calc(var(--k) * 1%)); transition: transform .18s linear; }
-.progress b::before { content: ''; position: absolute; left: 50%; top: 0; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px #ffb13d, 0 0 14px 4px rgba(255, 177, 61, .75); transition: transform .3s cubic-bezier(.2, .8, .3, 1.3); }
-.progress b::after { content: attr(data-at) '%'; position: absolute; right: 20px; top: 0; padding: 5px 9px; border-radius: 9px; background: #14113f; color: #fff; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .45), 0 4px 14px rgba(8, 6, 40, .4); font-size: 13px; font-weight: 750; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; transform: translate(8px, -50%); transition: opacity .25s, transform .25s; }
-.scrolling .progress { opacity: 1; } .scrolling .progress i { transform: scaleX(1.5); } .scrolling .progress b::before { transform: scale(1.25); }
-.scrolling .progress b::after { opacity: 1; transform: translate(0, -50%); }
+.progress b::before { content: ''; position: absolute; left: 50%; top: 0; width: 7px; height: 7px; margin: -3.5px; border-radius: 50%; background: var(--to); box-shadow: 0 0 8px 1px color-mix(in srgb, var(--from) 70%, transparent); }
+.scrolling .progress { opacity: 1; }
 
 /* Opening scene */
 /* --ride is the scroll as far as the car's dashboard: 100vh for every .192 of Street.HOLD in js/scene.js. The projects lie over what follows. */
@@ -410,7 +409,7 @@ article img { display: block; max-width: 100%; max-height: 34vh; margin-top: 22p
   .scrolled header .brand:not(:focus-visible) { opacity: 0; visibility: hidden; transform: translate(-14px, 0) scale(.92); pointer-events: none; transition: opacity .28s, transform .28s cubic-bezier(.3, 0, .6, 1), visibility 0s .28s; }
   /* How far down the page you are: a line of light that grows along the edge of the screen, in place of the browser's own bar. */
   html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; }
-  .progress { --w: 5px; right: 6px; top: 74px; bottom: 22px; }
+  .progress { --w: 2.5px; right: 4px; top: 74px; bottom: 22px; }
   /* The menu sits beside the day and night switch and is as high. The bottom of the screen stays free: some hosts put their badge there.
      A plate of light slides to the section in view. */
   nav { --at: 0; --on: 0; position: relative; width: 148px; height: 44px; padding: 2px; border-radius: 14px; background: var(--plate), color-mix(in srgb, var(--paper) 78%, transparent); box-shadow: inset 0 1px 0 var(--lip), 0 6px 16px rgb(0 0 0 / .2); }

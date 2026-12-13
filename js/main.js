@@ -319,6 +319,7 @@
     const s = [[stage, 'street'], [plot, 'site'], [panel, 'exhibit']].find(([el]) => !(el === stage && dive >= 1) && seen(el.getBoundingClientRect())), view = s && scenes[s[1]];
     if (view !== shown) { shown = view; slow = -1; }
     if (!view?.ready || slow < .5) return;
+    if (view.usual) { view.relax(); slow = -1; return; } // resting on the computer, where the words must stay sharp
     // First leave out what nobody notices. Resizing takes a moment, so it waits until the car isn't in the middle of something.
     if (load.level < 3) { load.level++; slow = touch ? -.5 : -1; return; }
     const ratio = view.renderer.getPixelRatio(); if (ratio <= .9 || work > 9 || dive > 0 && dive < 1) return;

@@ -39,4 +39,10 @@ html:not(.dark) .mode.new::before, html:not(.dark) .mode.new::after { border-col
   .knob { left: 9px; top: 9px; width: 26px; height: 26px; } .mode.dusk .knob { transform: none; }
   .puff, .specks { display: none; }
 }
+/* While you scroll the switch draws back to a small one in the corner, so that the scene has the screen to itself. It comes back when you stop,
+   and never shrinks under a finger, the pointer or the keyboard. The button keeps its size, so it is as easy to hit as before. */
+.dial { transform-origin: 100% 0; transition: transform .45s cubic-bezier(.3, 1.2, .5, 1), opacity .3s; }
+.scrolling .mode:not(:hover, :active, :focus-visible) .dial { transform: scale(.42); opacity: .7; }
+.scrolling .mode.new::before, .scrolling .mode.new::after { visibility: hidden; }
+@media (hover: none) { .scrolling .mode:not(:active, :focus-visible) .dial { transform: scale(.42); opacity: .7; } }
 @media (forced-colors: active) { .mode { border: 2px solid ButtonText; } }

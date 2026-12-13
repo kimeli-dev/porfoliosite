@@ -252,17 +252,30 @@
     resize() {
       const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return;
       const ratio = this.renderer.getPixelRatio(); this.w = w; this.h = h;
-      this.renderer.setSize(w, h, false); this.mirror.resize(w * ratio, h * ratio); this.beat = -1;
+      this.renderer.setSize(w, h, false); this.mirror.resize(w * ratio, h * ratio); this.beat = this.turn = -1;
       this.glow[0].material.uniforms.uScale.value = h * ratio; this.contacts.resize(h * ratio); this.leap.resize(h * ratio);
       this.camera.aspect = w / h; this.tall = w / h < 0.9;
       // Tall, narrow screens need the camera further back. Close to the car it stays where it is and uses a wider lens.
       const far = this.tall ? 1.36 : clamp(1.72 / this.camera.aspect, 1, 1.5), air = t => ease(span(t, 0.75, 0.785)) * (1 - ease(span(t, 0.885, 0.925))), near = t => Math.max(air(t), ease(span(t, 0.935, 0.98)) * (1 - ease(span(t, 1.44, 1.56))));
-      // In the top room it steps back until the whole desk fits; on a phone that is out in front of the window.
-      const inside = t => ease(span(t, 1.8, 2)), back = this.tall ? clamp(1.6 / this.camera.aspect, 2.2, 4.2) : (6.95 * Math.max(far, 1.72 / this.camera.aspect) - 2.7) / 3.3 * (this.still ? 1.16 : 1);
+      // In the top room it steps back until the whole desk fits. A phone is too narrow for that: there the computer's screen fills the width, seen from in front of the window.
+      const pc = this.contacts.computer, reach = pc.z + pc.width / .88 / (2 * Math.tan(23 * Math.PI / 180) * this.camera.aspect); this.middle = this.tall ? pc.x : 0; pc.enlarge(this.tall || h < 500);
+      const inside = t => ease(span(t, 1.8, 2)), back = this.tall ? reach / 3.3 : (6.95 * Math.max(far, 1.72 / this.camera.aspect) - 2.7) / 3.3 * (this.still ? 1.16 : 1);
       const fit = [0, 0, t => { const wide = this.tall ? 0.42 * (ease(span(t, 0.6, 0.65)) * (1 - ease(span(t, 0.94, 0.98)))) * (1 - air(t)) : 0, k = far + wide + (1 - far) * near(t); // room for the whole sign, and for the car side on
          return k + (back - k) * inside(t); }, 0, 0, 0, 0, t => 1 + ((this.tall ? 1.7 : far) - 1) * near(t)];
       this.fly = [1, 2, 3, 4, 5, 6, 7].map(i => CAR.curve(FLIGHT.map(s => [s[0], s[i] * (fit[i] ? fit[i](s[0]) : 1)])));
     }
+
+    // Phones draw with fewer points than they have, to keep up with the flight. Once the camera rests on the computer hardly anything moves,
+    // so then every letter is drawn sharply, but only on every second frame (`pace`). `usual` is the number of points to go back to.
+    crisp(on) {
+      on = on && SCENE.kit.load.touch; if (on === !!this.usual) return;
+      this.best = this.best || Math.min(devicePixelRatio || 1, 2); this.pace = this.pace || 2;
+      const now = this.renderer.getPixelRatio(); if (on && now >= this.best) return;
+      this.points(on ? this.best : this.usual); this.usual = on ? now : 0;
+    }
+    points(ratio) { this.renderer.setPixelRatio(ratio); this.glow[0].material.uniforms.uScale.value = this.h * ratio; this.contacts.resize(this.h * ratio); this.turn = -1; }
+    // Still too much: draw less often, then with somewhat fewer points, but never so few that the words blur.
+    relax() { if (this.pace < 3) this.pace++; else if (this.best > 1.5) this.points(this.best = Math.max(1.5, this.best * .85)); }
 
     // How far the story has come, from 0 to END, at a scroll position from 0 to 1.
     static at(scroll) { return scroll * END; }
@@ -286,14 +299,17 @@
     place(i) { return this.contacts.place(i, this.camera, this.w, this.h); }
 
     update(scroll, dt) {
-      const t = Site.at(scroll); this.time += dt; this.shared.uTime.value = this.time;
+      const t = Site.at(scroll); if (dt || this.still) this.crisp(t >= END);
+      if (this.usual) { if (++this.turn % this.pace) { this.spare += dt; return; } dt += this.spare; } this.spare = 0;
+      this.time += dt; this.shared.uTime.value = this.time;
       const { floors } = this, n = floors.length, [turn, away, height, tx, ty, tz, lens] = this.fly.map(f => f(t));
       const round = turn * Math.PI / 180, drift = this.still ? 0 : 0.12 * Math.sin(Math.PI * span(t, 0, 0.9));
       this.camera.position.set(Math.sin(round) * away + Math.sin(this.time * 0.7) * drift, height + Math.sin(this.time * 0.9 + 1) * drift, Math.cos(round) * away);
+      const beside = this.middle * ease(span(t, 1.8, 1.97)); this.camera.position.x += beside;
       // It follows the light down, then the car, a moment behind them. The landing shakes it.
       const eye = this.still ? 0 : ease(span(t, 0.722, 0.75)) * (1 - ease(span(t, 0.9, 0.985))), jolt = this.still ? 0 : Leap.shock(t), seen = Leap.place(t - 0.004, this.seen = this.seen || new T.Vector3());
       this.camera.position.x += Math.sin(t * 1150) * 0.14 * jolt; this.camera.position.y += Math.sin(t * 1500 + 1) * 0.3 * jolt;
-      this.camera.lookAt(tx + (seen.x - tx) * eye, ty + (seen.y - ty) * eye, tz + (seen.z - tz) * eye);
+      this.camera.lookAt(tx + beside + (seen.x - tx) * eye, ty + (seen.y - ty) * eye, tz + (seen.z - tz) * eye);
       this.camera.rotateZ(this.still ? 0 : 0.17 * Math.sin(Math.PI * span(t, 0.724, 0.79)) + 0.05 * Math.sin(Math.PI * span(t, 0.8, 0.885)) + Math.sin(t * 980) * 0.02 * jolt); this.camera.fov = lens + (this.still ? 0 : 10 * Math.sin(Math.PI * span(t, 0.728, 0.795)) ); this.sky.position.set(this.camera.position.x, 0, this.camera.position.z);
       // Make room for the words as they arrive.
       const aside = ease(span(t, 1.76, 1.96));

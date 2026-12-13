@@ -6,7 +6,10 @@
   const MONO = '"Cascadia Code", "Cascadia Mono", Consolas, Menlo, "SF Mono", "DejaVu Sans Mono", monospace';
   const AT = [-.87, 1.81, .44], SCREEN = [3.56, 2.2], DESK = .5; // the middle of the screen and its distance from the wall, its size, and the height of the desk
   const TOWER = [1.83, .82], CASE = [.8, 2.2, 1.3], TURN = .72; // the tower: x and distance from the wall, its size, and how far it is turned to show its side
-  const ASK = .77, HEAD = .465, FOOT = -.87, LEFT = -1.5, LINE = .15; // heights on the screen of the command, the heading and the prompt; where lines start; the size of a line
+  // Heights on the screen of the command, the heading and the prompt; where lines start; the size of a line. Then, in points of the picture:
+  // the margin round the window, the height of its title bar and the size of the words in it. On a phone everything written is larger.
+  const USUAL = { ASK: .77, HEAD: .465, FOOT: -.87, LEFT: -1.5, LINE: .15, edge: 44, bar: 78, small: 34 };
+  const LARGE = { ASK: .735, HEAD: .4, FOOT: -.885, LEFT: -1.6, LINE: .205, edge: 20, bar: 104, small: 58 };
 
   // Letters of five by seven blocks, one number per row
   const FONT = { A: [14, 17, 17, 31, 17, 17, 17], B: [30, 17, 17, 30, 17, 17, 30], C: [14, 17, 16, 16, 16, 17, 14], D: [30, 17, 17, 17, 17, 17, 30], E: [31, 16, 16, 30, 16, 16, 31], F: [31, 16, 16, 30, 16, 16, 16], G: [14, 17, 16, 23, 17, 17, 14],
@@ -26,11 +29,11 @@
 
   window.Computer = class {
     constructor({ room, wall, env, shared, title, name, ways }) {
-      const { uTime } = shared; this.title = title; this.ways = ways;
+      const { uTime } = shared; this.title = title; this.ways = ways; this.look = USUAL;
       this.user = name.trim().toLowerCase().split(/\s+/).slice(0, 2).join('@');
       this.command = title.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
       this.colours = { uA: { value: new T.Vector3() }, uB: { value: new T.Vector3() }, uC: { value: new T.Vector3() }, uDark: { value: 1 } };
-      this.seatY = -.14; this.usable = SCREEN[0] - .5; this.x = AT[0]; this.y = AT[1]; this.z = wall + AT[2];
+      this.seatY = -.14; this.usable = SCREEN[0] - .5; this.width = SCREEN[0] + .1; this.x = AT[0]; this.y = AT[1]; this.z = wall + AT[2];
       const all = this.g = new T.Group(); room.add(all);
       const shell = this.shell = new T.MeshPhysicalMaterial({ roughness: .38, metalness: .55, envMap: env, envMapIntensity: .8 });
       const black = new T.MeshPhysicalMaterial({ color: '#07060f', roughness: .3, metalness: .3, envMap: env, envMapIntensity: .6 });
@@ -74,7 +77,7 @@
       // The lines of text. Each is a picture that is uncovered one letter at a time.
       const text = () => { const m = add(s, new T.PlaneGeometry(1, 1), light('uniform sampler2D uMap; uniform float uShow, uSteps; void main(){ if (vUv.x > floor(uShow * uSteps + .001) / uSteps) discard; vec4 c = texture2D(uMap, vUv); if (c.a < .004) discard; gl_FragColor = c;\n#include <colorspace_fragment>\n}', { uMap: { value: null }, uShow: { value: 0 }, uSteps: { value: 1 } }), 0, 0, .006); m.visible = false; return m; };
       this.ask = [text(), text()]; this.foot = text(); this.heading = text(); this.answers = ways.map(text); this.shown = ways.map(() => 0);
-      this.cursor = add(s, new T.PlaneGeometry(LINE * .52, LINE * .98), new T.MeshBasicMaterial({ fog: false, transparent: true, depthWrite: false }), 0, 0, .007);
+      this.cursor = add(s, new T.PlaneGeometry(.52, .98), new T.MeshBasicMaterial({ fog: false, transparent: true, depthWrite: false }), 0, 0, .007);
     }
 
     /* The tower, laid out like a real one seen through its glass side: the board on the far panel, a block cooler with the memory
@@ -176,8 +179,8 @@
       mesh.scale.set(w, high, 1); mesh.position.x = middle ? x : x + w / 2; mesh.position.y = y; mesh.wide = w; return w;
     }
     line(mesh, words, colour, x, y) {
-      const size = 48, font = `600 ${size}px ${MONO}`; let [c, g] = canvas(1, 1); g.font = font; const wide = g.measureText(words).width;
-      [c, g] = canvas(wide, size * 1.5); g.font = font; g.textBaseline = 'middle'; g.fillStyle = colour; g.fillText(words, 0, size * .78); return this.put(mesh, c, words.length, LINE * 1.2, x, y);
+      const size = this.look === LARGE ? 72 : 48, font = `600 ${size}px ${MONO}`; let [c, g] = canvas(1, 1); g.font = font; const wide = g.measureText(words).width;
+      [c, g] = canvas(wide, size * 1.5); g.font = font; g.textBaseline = 'middle'; g.fillStyle = colour; g.fillText(words, 0, size * .78); return this.put(mesh, c, words.length, this.look.LINE * 1.2, x, y);
     }
 
     tint(theme) {
@@ -188,20 +191,24 @@
       this.set = [accent, hot, theme]; this.draw();
     }
 
+    // Larger writing for small screens
+    enlarge(on) { const look = on ? LARGE : USUAL; if (look !== this.look) { this.look = look; this.draw(); } }
+
     draw() {
       if (!this.set) return;
+      const { ASK, HEAD, FOOT, LEFT, LINE, edge: m, bar, small } = this.look; this.cursor.scale.set(LINE, LINE, 1);
       const [accent, hot, theme] = this.set, W = 1780, H = 1100, u = W / SCREEN[0], [c, g] = canvas(W, H), dark = !!theme.dark;
       // The desktop: a soft sky of colour, with the terminal window over it
       const blob = (x, y, r, colour) => { const f = g.createRadialGradient(x, y, 0, x, y, r); f.addColorStop(0, colour); f.addColorStop(1, colour + '00'); g.fillStyle = f; g.fillRect(0, 0, W, H); };
       g.fillStyle = dark ? '#1c1670' : '#a9a6ff'; g.fillRect(0, 0, W, H);
       blob(120, 80, 900, dark ? '#5b4dff' : '#ffffff'); blob(W - 60, 160, 800, dark ? '#c13dff' : '#ffb8f0'); blob(W * .3, H, 800, dark ? '#1d9bff' : '#7fd0ff'); blob(W, H, 700, dark ? '#ff7a3c' : '#ffd08a');
-      const m = 44, top = 92; g.save(); g.shadowColor = 'rgba(4,2,30,.6)'; g.shadowBlur = 50; g.shadowOffsetY = 16; g.fillStyle = '#0b0920'; g.beginPath(); g.roundRect(m, m, W - m * 2, H - m * 2, 26); g.fill(); g.restore();
+      g.save(); g.shadowColor = 'rgba(4,2,30,.6)'; g.shadowBlur = 50; g.shadowOffsetY = 16; g.fillStyle = '#0b0920'; g.beginPath(); g.roundRect(m, m, W - m * 2, H - m * 2, 26); g.fill(); g.restore();
       g.save(); g.beginPath(); g.roundRect(m, m, W - m * 2, H - m * 2, 26); g.clip();
       const f = g.createLinearGradient(0, m, 0, H); f.addColorStop(0, '#141033'); f.addColorStop(1, '#080616'); g.fillStyle = f; g.fillRect(m, m, W, H);
-      g.fillStyle = '#211c4a'; g.fillRect(m, m, W, top - 14); g.restore();
+      g.fillStyle = '#211c4a'; g.fillRect(m, m, W, bar); g.restore();
       g.strokeStyle = 'rgba(190,185,255,.35)'; g.lineWidth = 2.5; g.beginPath(); g.roundRect(m, m, W - m * 2, H - m * 2, 26); g.stroke();
-      ['#ff5f57', '#febc2e', '#28c840'].forEach((k, i) => { g.fillStyle = k; g.beginPath(); g.arc(m + 46 + i * 44, m + 39, 14, 0, 7); g.fill(); });
-      g.font = `600 34px ${MONO}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#b9b4ee'; g.fillText(`${this.user}: ~`, W / 2, m + 41);
+      ['#ff5f57', '#febc2e', '#28c840'].forEach((k, i) => { g.fillStyle = k; g.beginPath(); g.arc(m + small * (1.35 + i * 1.3), m + bar / 2, small * .41, 0, 7); g.fill(); });
+      g.font = `600 ${small}px ${MONO}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#b9b4ee'; g.fillText(`${this.user}: ~`, W / 2, m + bar / 2 + 2);
       const back = this.back.material.uniforms; back.uMap.value?.dispose(); back.uMap.value = picture(c);
 
       const green = '#5ef2a0', who = `${this.user} ~ $ `;
@@ -227,7 +234,7 @@
 
     // `t` as in Contacts.update: the command is typed as the camera comes in, and the prompt returns when the last block is down at `done`.
     update(t, done, dt, time, still, over) {
-      const typed = span(t, done - .17, done - .115), head = span(t, done - .11, done - .03), ready = t >= done;
+      const { ASK, FOOT, LINE } = this.look, typed = span(t, done - .17, done - .115), head = span(t, done - .11, done - .03), ready = t >= done;
       const show = (m, k) => { m.material.uniforms.uShow.value = k; m.visible = k > 0; };
       show(this.ask[0], 1); show(this.ask[1], typed); show(this.heading, head); show(this.foot, ready ? 1 : 0);
       let end = null; over.forEach((on, i) => { const goal = on && ready ? 1 : 0; this.shown[i] = still ? goal : clamp(this.shown[i] + (goal ? dt * 4.5 : -dt * 9), 0, 1); });
