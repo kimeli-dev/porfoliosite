@@ -300,7 +300,7 @@
 
     update(scroll, dt) {
       const t = Site.at(scroll); if (dt || this.still) this.crisp(t > END - 0.004);
-      if (this.usual) { if (++this.turn % this.pace) { this.spare += dt; return; } dt += this.spare; } this.spare = 0;
+      if (this.usual) { if (++this.turn % this.pace) { this.spare = (this.spare || 0) + dt; return; } dt += this.spare || 0; } this.spare = 0;
       this.time += dt; this.shared.uTime.value = this.time;
       const { floors } = this, n = floors.length, [turn, away, height, tx, ty, tz, lens] = this.fly.map(f => f(t));
       const round = turn * Math.PI / 180, drift = this.still ? 0 : 0.12 * Math.sin(Math.PI * span(t, 0, 0.9));
