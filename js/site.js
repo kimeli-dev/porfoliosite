@@ -144,7 +144,9 @@
       for (const x of [-18, -5.6, 7.4, 20]) { put(scenery.lamp(), x, 5); lamps.push([x, 4.32, 6.05]); }
       for (const [x, z, s] of [[-21, -2, 1.3], [10.5, 1.5, 1.25], [15, -4, 1.6], [20, 1, 1.2], [26, -3, 1.7], [12, -9, 1.5]]) put(scenery.acacia(s), x, z);
       // City blocks all the way round, further off behind the last camera position
+      let blocks = 0;
       for (let a = 0; a < 360; a += 4.6 + rnd() * 2.6) for (const ring of [0, 1]) {
+        if (++blocks % 16 === 0) yield;
         const front = Math.cos(a * Math.PI / 180) > 0.45, r = (front ? 92 : 50) + ring * 15 + rnd() * 9, w = 5 + rnd() * 5;
         put(scenery.far(w, 6 + ring * 5 + rnd() * rnd() * 24).map(p => { p.g.scale(1, 1, 2.4); return p; }), Math.sin(a * Math.PI / 180) * r, Math.cos(a * Math.PI / 180) * r);
       }
@@ -154,7 +156,7 @@
       const yard = kit();
       for (let i = 0; i < 5; i++) yard.box(4.6, 0.22, 0.24, i % 2 ? 'accent' : 'stone', -7.2 + (i % 2) * 0.1, (i >> 1) * 0.24, 2.6 + (i % 2) * 0.36);
       for (const x of [-9.6, -8.2, 6.3]) { yard.box(0.5, 0.05, 0.5, 'dark', x, 0, 4.9); yard.cyl(0.19, 0.62, 'car', x, 0.05, 4.9, 16, 0.04); yard.cyl(0.135, 0.12, 'paper', x, 0.28, 4.9, 16, 0.11); }
-      put(yard.parts); solid(all, city);
+      put(yard.parts); yield; solid(all, city); yield;
       const base = kit(); base.box(3, 0.5, 3, 'stone', MAST[0], 0, MAST[1]); lattice(base, [MAST[0], 0.5, MAST[1]], JIB - 0.5, 1.3, 'y', crane); solid(K.compile(base.parts, pal), city);
 
       yield;
@@ -166,8 +168,8 @@
       const top = kit(); lattice(top, [-8, 0.9, 0], 32, 0.95, 'x', crane);
       top.box(1.9, 1.5, 1.6, 'dark', 0, -0.4, 0); top.box(1.4, 1, 0.1, 'glass', 0.6, -0.3, 1.2); top.box(1.5, 1.4, 1.1, crane, 0.6, -0.5, 0.75);
       top.box(2.6, 1.9, 1.5, 'stone', -7, 0.2, 0); top.rod([0, 1.4, 0], [0, 5, 0], 0.12, crane); top.rod([0, 5, 0], [15, 1.4, 0], 0.05, crane); top.rod([0, 5, 0], [-7.4, 1.4, 0], 0.05, crane); top.rod([0, 5, 0], [8, 1.4, 0], 0.05, crane);
-      this.jib = new T.Group(); this.jib.position.set(MAST[0], JIB, MAST[1]); this.scene.add(this.jib); solid(K.compile(top.parts, pal), city, this.jib);
-      const metal = this.metal = new T.MeshStandardMaterial({ color: theme.buildings.dark, roughness: 0.4, metalness: 0.6, envMap: this.env });
+      this.jib = new T.Group(); this.jib.position.set(MAST[0], JIB, MAST[1]); this.scene.add(this.jib); yield; solid(K.compile(top.parts, pal), city, this.jib);
+      yield; const metal = this.metal = new T.MeshStandardMaterial({ color: theme.buildings.dark, roughness: 0.4, metalness: 0.6, envMap: this.env });
       this.trolley = new T.Mesh(new T.BoxGeometry(1.1, 0.35, 1.2), metal); this.trolley.position.y = 0.3; this.jib.add(this.trolley);
       this.cable = new T.Mesh(new T.CylinderGeometry(0.035, 0.035, 1, 6).translate(0, -0.5, 0), metal);
       this.hook = new T.Mesh(new T.BoxGeometry(0.5, 0.7, 0.36), metal); this.hook.castShadow = true;
@@ -179,13 +181,16 @@
       yield;
       // The floors themselves, and the blueprint they are lowered into
       const plan = []; let y = 0;
-      this.floors = pieces().map((p, i, list) => {
+      this.floors = []; const list = pieces();
+      for (const [i, p] of list.entries()) {
+        yield;
         const m = K.compile(p.parts, pal), g = new T.Group(); this.scene.add(g);
         for (let j = 2; j < m.mat.length; j += 3) m.mat[j] = (m.mat[j] + i * 0.2137) % 1;
         solid(m, home, g);
         for (let j = 0; j < m.edges.length; j += 3) plan.push(m.edges[j], m.edges[j + 1] + y, m.edges[j + 2] + (i === list.length - 1 ? D / 2 - 0.4 : 0));
-        const f = { g, y, z: i === list.length - 1 ? D / 2 - 0.4 : 0, height: p.height }; y += p.height; return f;
-      });
+        const f = { g, y, z: i === list.length - 1 ? D / 2 - 0.4 : 0, height: p.height }; y += p.height; this.floors.push(f);
+      }
+      yield;
       this.total = y; this.roof = this.floors[this.floors.length - 2].y;
       this.planCut = { value: 0 };
       this.plan = new T.LineSegments(K.linesOf({ edges: plan }), K.lineMaterial({ ...shared, uCut: this.planCut }, K.rgb(theme.plan || theme.line))); this.scene.add(this.plan);
@@ -269,7 +274,7 @@
     // so then every letter is drawn sharply, but only on every second frame (`pace`). `usual` is the number of points to go back to.
     crisp(on) {
       on = on && SCENE.kit.load.touch; if (on === !!this.usual) return;
-      this.best = this.best || Math.min(devicePixelRatio || 1, 2); this.pace = this.pace || 2;
+      this.best = this.best || Math.min(devicePixelRatio || 1, 2); this.pace = this.pace || (SCENE.kit.load.slow ? 1 : 2);
       const now = this.renderer.getPixelRatio(); if (on && now >= this.best) return;
       this.points(on ? this.best : this.usual); this.usual = on ? now : 0;
     }

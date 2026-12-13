@@ -258,8 +258,8 @@
         });
       }
       name(dt);
-      clouds.style.opacity = 1 - span(p, .08, .17); clouds.style.visibility = p > .17 ? 'hidden' : '';
-      sun.style.transform = `translateY(${(span(p, 0, .3) * vh * .5).toFixed(1)}px)`; sun.style.visibility = p > .35 ? 'hidden' : '';
+      clouds.style.opacity = 1 - span(p, .08, .17); clouds.style.display = p > .17 ? 'none' : '';
+      sun.style.transform = `translateY(${(span(p, 0, .3) * vh * .5).toFixed(1)}px)`; sun.style.display = p > .35 ? 'none' : '';
       skip.style.visibility = p > Street.HOLD ? 'hidden' : '';
       const plan = street?.plan || 0; stage.style.backgroundColor = through ? THEME.paper : plan > .5 ? THEME.night || THEME.ink : '';
       intro.style.opacity = 1 - span(p, .05, .12); intro.style.visibility = p > .12 ? 'hidden' : '';
@@ -327,7 +327,9 @@
   const even = dt => { usual += (dt - usual) * .05; owed += dt; const step = usual + (owed - usual) * .15; owed -= step; return step; };
   const frame = now => {
     requestAnimationFrame(frame); // asked for first, so that one bad frame can't stop the page
-    const dt = clamp((now - then) / 1000 || .016, 0, .05); then = now;
+    // Phones: 60 pictures a second at most, also on faster screens, and 30 on a slow one. Evenly spaced looks smoother than as many as possible.
+    if (load.touch && now - then < (load.slow ? 26 : 12) && now >= then) return;
+    const dt = clamp((now - then) / 1000 || .016, 0, load.slow ? .07 : .05); then = now;
     // The scenes hold still for the moment the colours change, so the ring runs smoothly, and behind the message form.
     if (!LOADER.covered && !hold && (emptied || !root.classList.contains('writing'))) { emptied = false; keepUp(dt); const t = performance.now(); paint(even(dt)); work += (performance.now() - t - work) * .1; } // resizing empties the canvas, so it comes before drawing
   };
@@ -335,14 +337,16 @@
   // It stays sharp enough to look right: never under 0.9 of the screen's own points.
   let slow = -1, shown = null, work = 0; // work: how long the script takes for a frame. When that is what holds things up, fewer pixels don't help.
   const keepUp = dt => {
-    const { touch } = load; slow += ((dt > .021 ? 1 : 0) - slow) * (touch ? .05 : .02);
+    const { touch } = load; if (performance.now() - chore < 300) return; // late because something was being prepared, not because it can't keep up
+    slow += ((dt > (load.slow ? .042 : touch ? .024 : .021) ? 1 : 0) - slow) * (touch ? .05 : .02);
     const s = [[stage, 'street'], [plot, 'site'], [panel, 'exhibit']].find(([el]) => !(el === stage && dive >= 1) && seen(el.getBoundingClientRect())), view = s && scenes[s[1]];
     if (view !== shown) { shown = view; slow = -1; }
     if (!view?.ready || slow < .5) return;
     if (view.usual) { view.relax(); slow = -1; return; } // resting on the computer, where the words must stay sharp
     // First leave out what nobody notices. Resizing takes a moment, so it waits until the car isn't in the middle of something.
-    if (load.level < 3) { load.level++; slow = touch ? -.5 : -1; return; }
-    const ratio = view.renderer.getPixelRatio(); if (ratio <= .9 || work > 9 || dive > 0 && dive < 1) return;
+    if (touch && !load.slow && load.level > 1) { load.ease(); slow = -1; return; }
+    if (!load.slow && load.level < 3) { load.level++; slow = touch ? -.5 : -1; return; }
+    const ratio = view.renderer.getPixelRatio(); if (ratio <= .9 || work > (load.slow ? 24 : 9) || dive > 0 && dive < 1) return;
     for (const s of touch ? Object.values(scenes) : [view]) if (s?.ready && s.renderer.getPixelRatio() > .9) { s.renderer.setPixelRatio(Math.max(.9, ratio * .8)); s.resize(); }
     slow = -1;
   };
@@ -382,8 +386,10 @@
   try { mode.classList.toggle('new', !localStorage.getItem('mode')); } catch { /* private browsing */ }
 
   // Get the rest ready while nothing else is happening: scenes further down, and the colours not in use.
-  let warming, airing = false, trial = [.2, .6, .83, .9, 1.1, 1.5, 1.9, 0].map(t => t / Site.at(1));
+  let warming, airing = false, chore = 0, trial = [.2, .6, .83, .9, 1.1, 1.5, 1.9, 0].map(t => t / Site.at(1));
   const idle = window.requestIdleCallback || (f => setTimeout(f, 1));
+  // A scene that is built in steps, with a moment for the page in between. Whoever needs it earlier finishes it at once (`need`).
+  const build = async name => { if (plain || scenes[name]) return; scenes[name] = recipes[name]($('#' + name)); while (scenes[name].steps) { await pause(); scenes[name].step?.(); } };
   // Building a scene can hold everything up for a moment, so that is kept for when the car is out of sight.
   const driving = () => !calm && scenes.street?.ready && p < .4 && seen(stage.getBoundingClientRect()) && Math.abs(scenes.street.car.position.x) < scenes.street.half + 7;
   function warmUp(wait = 500) {
@@ -392,15 +398,19 @@
       if (plain) return;
       const all = Object.values(scenes);
       if (busy() || driving()) return warmUp();
+      chore = performance.now();
       if (scenes.site?.steps) { scenes.site.step(); return warmUp(30); }
       if (all.some(s => s && !s.ready)) return warmUp();
       if (p < .57 && scenes.street?.alone) { scenes.street.second(quiet).then(() => warmUp(60)); return; } // the other car, in time for its turn
-      const late = Object.keys(scenes).find(k => !scenes[k] || scenes[k].theme !== THEME);
+      // A slow phone starts on the closing scene once the first page is behind it: there nothing moves by itself that could be held up.
+      const early = load.slow && (dive < 1 || seen(stage.getBoundingClientRect())), late = Object.keys(scenes).find(k => (!scenes[k] || scenes[k].theme !== THEME) && !(early && k === 'site'));
+      if (early && !late) return warmUp(1200);
       if (late === 'site' && !scenes.site) {
         // Its shaders are compiled in the background first, then it is built step by step.
         const gl = SCENE.kit.makeRenderer($('#site'), SCENE.kit.small() ? 1024 : 2048); if (airing) return;
         airing = true; CAR.warm(gl, THEME).then(() => { if (!scenes.site) scenes.site = recipes.site($('#site')); warmUp(30); }); return;
       }
+      if (late === 'exhibit' && !scenes.exhibit) { build(late).catch(() => need(late)).then(() => warmUp()); return; }
       if (late) { need(late); return warmUp(); }
       // Play through the closing scene once, a picture at a time. The first time is always the slowest, and this way nobody sees it.
       if (seen(plot.getBoundingClientRect())) trial = []; else if (trial.length && !calm) { scenes.site.update(trial.shift(), 0); return warmUp(40); }
@@ -454,10 +464,13 @@
 
   // Behind the loading screen, get the street and the projects ready. The rest follows when there is a quiet moment (warmUp).
   const start = performance.now(), patience = load.touch ? 6000 : 3500;
-  const ready = async name => { const s = need(name); await pause(); while (s && !s.ready && performance.now() - start < 15000) await new Promise(r => setTimeout(r, 30)); };
+  const ready = async name => {
+    if (name === 'exhibit' && !plain && !scenes.exhibit) await build('exhibit');
+    const s = need(name); await pause(); while (s && !s.ready && performance.now() - start < 15000) await new Promise(r => setTimeout(r, 30)); };
   // Play a few moments of a scene behind the loading screen. The first time is always the slowest, and this way nobody sees it.
   const rehearse = async (name, moments) => { const s = scenes[name]; if (plain || calm || !s?.ready) return; for (const m of moments) { if (performance.now() - start > patience) return; s.update(m, 0); await new Promise(r => setTimeout(r, load.touch ? 24 : 0)); } };
   LOADER.step(.3); await ready('street'); await rehearse('street', [.3, .5, .68, .95, 1.1, 1.25, Street.HOLD, 1.5, 0]); paint(0);
+  if (load.touch && !load.slow && !calm && !plain && scenes.street?.ready && scenes.street.gauge()) load.ease();
   LOADER.step(.85);
   // The projects are built while the tower's lights come on, so that nobody waits for them.
   await LOADER.launch(() => { ink = draft ? -.12 : 1; then = performance.now(); paint(0); }, () => ready('exhibit'));

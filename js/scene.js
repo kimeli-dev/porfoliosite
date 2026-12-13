@@ -169,6 +169,12 @@
     return m;
   }
 
+  // Slow phones reflect only what is large or shines. Those parts, and the lights, are on layer 2 as well.
+  const mainParts = scene => scene.traverse(o => {
+    const g = o.geometry, n = g ? (g.index || g.attributes.position).count / 3 : 0;
+    if (o.isLight || g && (n > 1500 || !o.isMesh || o.material.isShaderMaterial)) o.layers.enable(2);
+  });
+
   // Draws the scene upside down into a texture, which wet ground then samples.
   class Mirror {
     constructor(wet) {
@@ -185,6 +191,7 @@
       c.lookAt(c.position.x + at.x, c.position.y - at.y, c.position.z + at.z); c.updateMatrixWorld();
       c.projectionMatrix.copy(camera.projectionMatrix); c.projectionMatrix.elements[8] *= -1; c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
       this.uniforms.uMirror.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
+      if (load.slow && !this.main) { this.main = scene; mainParts(scene); } c.layers.mask = this.main ? 4 : 1;
       const was = hide.map(o => o.visible); hide.forEach(o => { o.visible = false; });
       renderer.setRenderTarget(this.target); renderer.clear(); renderer.render(scene, c); renderer.setRenderTarget(null);
       hide.forEach((o, i) => { o.visible = was[i]; });
@@ -347,6 +354,14 @@
   /* How much is left out to keep things moving: 0 nothing, up to 3. Phones start at 1, and js/main.js raises it when frames come late.
      The reflections and the car's mirrors are redrawn less often; each draws most of the scene once more. */
   const load = { touch: matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 900, level: 0 }; if (load.touch) load.level = 1;
+  /* Slow phones (`slow`) draw 30 pictures a second, evenly, with fewer lights and one car instead of two. Whether a phone is one shows in its
+     memory, in how long a picture takes behind the loading screen, or later when pictures keep coming late (js/main.js). It is remembered for a week. */
+  load.slow = false;
+  load.ease = (keep = true) => {
+    load.slow = true; load.level = 2; document.documentElement.classList.add('slow');
+    if (keep) try { localStorage.setItem('slow', Date.now()); } catch { /* private browsing */ }
+  };
+  if (load.touch) try { if (navigator.deviceMemory <= 4 || Date.now() - localStorage.getItem('slow') < 6048e5) load.ease(false); } catch { /* private browsing */ }
   const due = (view, every = 1 + load.level) => (view.beat = (view.beat || 0) + 1) % every === 0;
 
   // The car hides much of the street, and its cabin hides much of the car. Drawn in that order, with the ground last, what is hidden costs next to nothing.
@@ -419,7 +434,7 @@
       // Lamp light, and a few real lights so the car and the shopfronts pick it up as it passes. By day they are there but off.
       this.glow = [halos(lamps, this.u, theme.warm || '#ffffff', 3.2), pools(lamps, this.u, theme.warm || '#ffffff', 3.4)]; this.scene.add(...this.glow);
       this.wake = 1;
-      this.bulbs = lamps.slice(0, 5).map(([x, y, z]) => { const l = new T.PointLight(theme.warm || '#ffffff', 26, 11, 1.7); l.position.set(x, y - 0.3, z); l.userData.home = l.position.clone(); this.scene.add(l); return l; });
+      this.bulbs = (load.slow ? lamps.slice(1, 3) : lamps.slice(0, 5)).map(([x, y, z]) => { const l = new T.PointLight(theme.warm || '#ffffff', 26, 11, 1.7); l.position.set(x, y - 0.3, z); l.userData.home = l.position.clone(); this.scene.add(l); return l; });
       this.flat = [ground, road]; nearFirst({ car: this.car, flat: this.flat });
       // Sparks that rise where the wave passes as the street comes back
       const dots = [], luck = []; for (let i = 0; i < 1500; i++) { const a = rnd() * Math.PI * 2, r = 1.5 + Math.sqrt(rnd()) * 42; dots.push(Math.cos(a) * r, 0.1, LANE + Math.sin(a) * r); luck.push(rnd()); }
@@ -448,7 +463,7 @@
     }
     use(car) { if (this.car) this.car.visible = false; this.car = car; car.visible = true; this.views = car.views; if (this.w) this.course(); }
     // The second car follows when there is time, in steps. All of it is drawn once before anyone sees it, so that it doesn't stop the picture later.
-    get alone() { return this.ready && !this.coming; }
+    get alone() { return this.ready && !this.coming && !load.slow; }
     // `quiet` gives a promise for the next moment at which nobody is touching or scrolling.
     async second(quiet) {
       this.coming = true; const i = 1 - Street.first, pause = ms => new Promise(r => setTimeout(r, ms));
@@ -465,6 +480,12 @@
         await quiet();
       }
       car.spare = true; this.beat = -1;
+    }
+    // Whether a picture takes this phone too long: more than 7ms for the script alone, or 20 with the graphics card. Reading a point back waits for the card.
+    gauge() {
+      const gl = this.renderer.getContext(), dot = new Uint8Array(4), took = [];
+      for (let i = 0; i < 7; i++) { const a = performance.now(); this.update(0, 0); const b = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot); took.push([b - a, performance.now() - a]); }
+      const mid = i => took.map(t => t[i]).sort((x, y) => x - y)[3]; this.took = [mid(0), mid(1)]; return mid(0) > 7 || mid(1) > 20;
     }
 
     recolour(theme) {
@@ -591,6 +612,8 @@
         const list = this.views.filter(v => v.inside ? p > 1.04 : true), view = list[(this.next = (this.next || 0) + 1) % list.length];
         view?.draw(this.renderer, this.scene, [...this.views.map(v => v.glass), this.car.lights, this.car.shade, this.lines, ...(view.inside ? [this.car] : [])], this.glow[0].material.uniforms, this.mirror.uniforms.uWet);
       }
+      // On slow phones the small parts of the wheels are left out as long as the car is far away.
+      if (load.slow && (this.plainer !== this.car || this.away !== p < .6)) { this.plainer = this.car; this.away = p < .6; for (const w of this.car.wheels) for (const m of w.children) if (!m.castShadow) m.visible = !this.away; }
       this.renderer.shadowMap.autoUpdate = (!wet && p < 1.1) || (p > SHUT[0] && (!load.level || this.turn % (1 + load.level) === 0)); // while you get in, nothing that casts a shadow moves
       this.renderer.render(this.scene, this.camera); this.renderer.shadowMap.autoUpdate = true;
     }
@@ -625,7 +648,11 @@
   /* ---------- the project panel ---------- */
 
   class Exhibit {
-    constructor(canvas, projects, theme, still) {
+    /* Built in steps, so that the page can move in between: call `step` until `steps` is gone. `finish` does the rest at once. */
+    constructor(...all) { this.steps = this.raise(...all); this.step(); }
+    step() { if (this.steps?.next().done) this.steps = null; }
+    finish() { while (this.steps) this.step(); return this; }
+    *raise(canvas, projects, theme, still) {
       const rnd = random(21);
       this.canvas = canvas; this.still = still; this.theme = theme; this.paints = []; this.depth = theme.dark ? 0.6 : 0.3;
       this.renderer = makeRenderer(canvas, small() ? 1024 : 2048);
@@ -633,28 +660,30 @@
       this.camera = new T.PerspectiveCamera(26, 1, 0.5, 200);
       this.u = { uDir: { value: new T.Vector3(0, 1, 0) }, uCut: { value: 999 }, uBuild: { value: 0 }, uBlast: { value: 0 }, uTime: { value: 0 }, uPower: { value: 1 }, uInk: { value: rgb(theme.night || theme.ink) }, uHot: { value: rgb(theme.hot) } };
       tintShared(this.u, theme);
-      this.env = CAR.surroundings(this.renderer, theme); this.mirror = new Mirror(theme.dark ? 0.85 : 0.2);
+      yield; this.env = CAR.surroundings(this.renderer, theme); this.mirror = new Mirror(theme.dark ? 0.85 : 0.2); yield;
       this.pivot = new T.Group(); this.scene.add(this.pivot);
       this.podium(theme);
       this.count = small() ? 3500 : 7000;
       const lineMat = lineMaterial({ ...this.u, uCut: { value: -999 } }, rgb(theme.line));
-      this.items = projects.map(p => {
-        const parts = (forms[p.building] || forms.tower)(), box = new T.Box3();
+      this.items = [];
+      for (const p of projects) {
+        yield; const parts = (forms[p.building] || forms.tower)(), box = new T.Box3();
         parts.forEach(({ g }) => { g.computeBoundingBox(); box.union(g.boundingBox); });
         const size = box.getSize(new T.Vector3()), k = Math.min(8.7 / size.y, 8.2 / size.x);
         const mid = box.getCenter(new T.Vector3());
         parts.forEach(({ g }) => g.translate(-mid.x, 0, -mid.z).scale(k, k, k));
-        const m = compile(parts, paletteOf(theme)), g = new T.Group(), geo = solidOf(m);
+        yield; const m = compile(parts, paletteOf(theme)); yield; const g = new T.Group(), geo = solidOf(m);
         for (let i = 0; i < m.tag.length; i += 2) m.tag[i] = clamp(m.tag[i] / (size.y * k) * 0.88 + m.tag[i + 1] * 0.12);
         geo.setAttribute('aMid', new T.BufferAttribute(new Float32Array(m.mid), 3)); geo.setAttribute('aTag', new T.BufferAttribute(new Float32Array(m.tag), 2));
         const solid = new T.Mesh(geo, cutMaterial(this.u, { flies: true, env: this.env })), lines = new T.LineSegments(linesOf(m), lineMat);
         cutShadow(solid, this.u, true); solid.receiveShadow = true; solid.frustumCulled = false; g.add(solid, lines); g.lines = lines; g.visible = false; this.pivot.add(g);
-        // The moving pieces appear once the building is up.
+        yield; // The moving pieces appear once the building is up.
         const moving = new T.Group(); moving.position.set(-mid.x * k, 0, -mid.z * k); g.add(moving);
         const paint = liveMaterials(this.u, theme, this.env); this.paints.push(paint);
         const tick = alive[p.building]?.(moving, paint); moving.traverse(o => { if (o.isMesh) o.castShadow = true; });
-        return { g, moving, tick, k, height: size.y * k, points: sample(m.edges, this.count, rnd) };
-      });
+        yield; this.items.push({ g, moving, tick, k, height: size.y * k, points: sample(m.edges, this.count, rnd) });
+      }
+      yield;
       this.lineMat = lineMat;
       this.pos = new Float32Array(this.count * 3); this.rate = new Float32Array(this.count);
       for (let i = 0; i < this.count; i++) {
@@ -672,8 +701,8 @@
       this.sun = makeSun(this.scene, small() ? 1024 : 2048, 16, theme.light); this.sun.position.set(-18, 24, 20);
       this.active = this.shown = 0; this.built = this.cover = still ? 1 : 0; this.blast = this.energy = 0; this.way = 1; this.wait = 0.9; this.turn = -0.5; this.spin = 0; this.time = 0;
       if (still) this.pos.set(this.items[0].points);
-      this.drag();
-      this.resize(); prepare(this, this.items.map(it => it.g));
+      this.drag(); yield;
+      this.resize(); yield; prepare(this, this.items.map(it => it.g));
     }
 
     recolour(theme) {

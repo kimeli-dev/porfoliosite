@@ -390,7 +390,7 @@
       }
       car.shell = shell; car.open = open;
       car.recolour = theme => { night.value = theme.dark ? 1 : .8; car.brightness(theme.dark ? 1 : .6); mats.caliper.color.set(calm(theme)); for (const m of coats) m.color.set(tone(theme)); };
-      car.roll = d => { for (const w of wheels) w.rotation.z -= w.userData.way * d / (TYRE * SCALE); };
+      car.wheels = wheels; car.roll = d => { for (const w of wheels) w.rotation.z -= w.userData.way * d / (TYRE * SCALE); };
       car.steer = a => { for (const h of car.steering) h.rotation.y = (h.position.z < 0 ? Math.PI : 0) + a; };
       car.signal = k => { amber.emissiveIntensity = k * 3.2; };
       car.brightness = v => { for (const m of car.glare) m.uniforms.uOn.value = v; };

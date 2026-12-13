@@ -145,7 +145,7 @@ window.PORTFOLIO = {
   // Each link is a logo, chosen from its address. A link with an empty url stays hidden.
   links: [
     { label: 'WhatsApp', url: 'https://wa.me/254790638575' },
-    { label: 'LinkedIn', url: 'https://www.linkedin.com/in/solomon-kiptoo-a09973255/' }
+    { label: 'LinkedIn', url: 'https://www.linkedin.com/in/solomon-kimeli-a09973255/' }
   ],
   // The envelope opens a form. The message is passed to your WhatsApp link above.
   message: { label: 'Message', title: 'Send me a message' }

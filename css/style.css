@@ -96,6 +96,10 @@ h1 { position: absolute; left: 0; right: 0; top: clamp(92px, 15vh, 150px); point
 .clouds i:nth-child(1) { animation-delay: -9s; }
 @keyframes drift { from { transform: translateX(-30vh); } to { transform: translateX(calc(100vw + 30vh)); } }
 .calm .clouds i { animation-play-state: paused; }
+/* Slow phones (js/scene.js): whatever moves by itself here makes the page work out its layout again for every picture */
+.slow .clouds i, .slow .sun::before, .slow .mode.new::before, .slow .mode.new::after { animation: none; }
+.slow .clouds i:nth-child(1) { left: 58%; } .slow .clouds i:nth-child(2) { left: 8%; } .slow .clouds i:nth-child(3) { left: 30%; }
+.slow.moving.swift article > * { filter: none !important; }
 .sun { position: absolute; left: 77%; top: 15vh; width: min(24vh, 17vw); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 38% 34%, #fff, color-mix(in srgb, var(--sun) 45%, #fff9c4) 30%, var(--sun) 78%); box-shadow: 0 0 5vh 1.5vh color-mix(in srgb, var(--sun) 60%, transparent), 0 0 16vh 5vh color-mix(in srgb, var(--sun) 35%, transparent); }
 .sun::before { content: ''; position: absolute; inset: -42%; border-radius: 50%; background: repeating-conic-gradient(var(--sun) 0 9deg, transparent 9.6deg 29.4deg, var(--sun) 30deg); opacity: .75; animation: rays 60s linear infinite;
   -webkit-mask: radial-gradient(closest-side, transparent 64%, #000 65%, transparent 98%); mask: radial-gradient(closest-side, transparent 64%, #000 65%, transparent 98%); }

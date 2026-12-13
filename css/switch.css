@@ -21,7 +21,7 @@
 .mode:hover .dial { filter: brightness(1.12); }
 .mode:active .knob { scale: .9; }
 /* Rings that spread from the switch until it has been used once */
-.mode.new::before, .mode.new::after { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 2px solid var(--hot); opacity: 0; animation: call 5s 2.5s infinite cubic-bezier(.2, .7, .3, 1); }
+.mode.new::before, .mode.new::after { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 2px solid var(--hot); opacity: 0; animation: call 5s 2.5s 3 cubic-bezier(.2, .7, .3, 1); }
 html:not(.dark) .mode.new::before, html:not(.dark) .mode.new::after { border-color: var(--accent); }
 .mode.new::after { animation-delay: 2.8s; }
 @keyframes call { 0% { transform: none; opacity: .9; } 28%, 100% { transform: scale(1.35, 1.65); opacity: 0; } }
