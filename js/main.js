@@ -66,12 +66,18 @@
     if (swift) pitch = stops.length > 1 ? stops[1].offsetTop - stops[0].offsetTop : 1;
     ride = Math.max(1, page.offsetTop - opening.offsetTop); lead = stops[0].offsetTop;
   };
-  const resize = () => { fitNames(); shatter?.set(); arrange(); for (const k in scenes) scenes[k]?.resize(); setTitle(); fitCards(); };
+  // Phones hide and show their address bar while you scroll, which counts as a resize each time. Only a real one is worth rebuilding for.
+  const { load } = SCENE.kit; let steady = 0, last = '';
+  const resize = () => {
+    steady = load.touch ? stage.offsetHeight : 0; const size = [innerWidth, steady || innerHeight, panel.clientWidth, panel.clientHeight].join();
+    if (size !== last) { last = size; refit(); }
+  };
+  const refit = () => { fitNames(); shatter?.set(); arrange(); for (const k in scenes) scenes[k]?.resize(); setTitle(); fitCards(); };
   // On a small screen each app card takes the space between the menu and the project's name, and no more.
   const fitCards = () => {
-    const short = upright() || innerHeight <= 500, tight = upright() && panel.clientHeight < 300; root.classList.toggle('fitted', short); root.classList.toggle('tight', tight);
+    const short = upright() || innerHeight <= 500, tight = upright() && panel.clientHeight < 280; root.classList.toggle('fitted', short); root.classList.toggle('tight', tight);
     float.style.top = ''; if (!short) return;
-    const roof = !upright() ? 60 : tight ? 10 : 58, floor = panel.clientHeight - parseFloat(getComputedStyle(title).bottom) - Math.min(upright() ? 58 : 112, panel.clientHeight * .2) * .96;
+    const roof = 60, floor = panel.clientHeight - parseFloat(getComputedStyle(title).bottom) - Math.min(upright() ? 58 : 112, panel.clientHeight * .2) * .96;
     float.style.top = (roof + floor) / 2 + 'px'; screens.forEach(s => s.style.setProperty('--k', Math.max(.45, Math.min(1, (floor - roof) / (s.offsetHeight || 1) * .97)).toFixed(3)));
   };
   let timer, active = -1, way = 1, rolling = 0;
@@ -119,6 +125,7 @@
     el.addEventListener('blur', () => hover(false));
   });
 
+  let odd = false, spare = 0, cover = 0;
   let p = 0, then = 0, built = calm ? 1 : 0, ticked = 0, hurry = false;
   $$('a[href="#contact"]').forEach(a => a.addEventListener('click', () => { hurry = true; }));
   const film = $('.stick'), tale = {}; // where the closing scene is, see Site.follow
@@ -140,14 +147,19 @@
   $$('a[href^="#"], .labels button').forEach(a => a.addEventListener('click', () => { errand = true; }));
   const turn = on => { inside = on; edge = -opening.getBoundingClientRect().top - ride; };
   const moves = ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', ' '];
+  // One scroll is enough; the rest of it would run on into the projects. The page is only held while that matters, because
+  // a listener that may stop a scroll slows down all of them.
+  const stop = e => { if (e.cancelable && (dive < 1 || e.deltaY > 0)) e.preventDefault(); }; let held = false;
+  const grip = () => {
+    const now = performance.now(), on = !calm && !errand && (dive > 0 && dive < 1 || inside && now - landed < 600 && now - hand < 120); if (on === held) return; held = on;
+    if (load.touch) root.classList.toggle('grip', on); else if (on) addEventListener('wheel', stop, { passive: false }); else removeEventListener('wheel', stop);
+  };
   for (const type of ['wheel', 'touchmove', 'keydown']) addEventListener(type, e => {
     if (type === 'keydown') { if (e.key === 'Home' || e.key === 'End') errand = true; if (!moves.includes(e.key)) return; }
-    const now = performance.now(), running = now - hand < 120; hand = now; // running: still the same scroll that set it off
-    if (!errand && type === 'wheel' && inside && dive >= 1 && running && now - landed < 600 && e.deltaY > 0) return e.preventDefault();
-    if (errand || dive <= 0 || dive >= 1) { errand = false; return; }
-    if (e.cancelable) e.preventDefault(); // one scroll is enough, the rest of it would run on into the projects
+    hand = performance.now(); if (errand || dive <= 0 || dive >= 1) { errand = false; return; }
+    if (type === 'keydown') e.preventDefault();
     const by = e.deltaY || 0; if (Math.abs(by) > 4 && by > 0 !== inside) turn(by > 0);
-  }, { passive: false });
+  }, { passive: type !== 'keydown' });
   const jump = y => scrollTo({ top: ride + opening.offsetTop + y, behavior: 'instant' });
   // Moves the dive on, and returns how far the page is past the dashboard.
   const plunge = (dt, vh) => {
@@ -185,7 +197,7 @@
   };
 
   function paint(dt) {
-    const vh = innerHeight, past = plunge(dt, vh), o = opening.getBoundingClientRect();
+    const vh = steady || innerHeight, past = plunge(dt, vh), o = opening.getBoundingClientRect();
 
     if (seen(o)) {
       const street = need('street');
@@ -215,7 +227,7 @@
       sky.style.opacity = 1 - plan;
       tell(story, p, el => el === story[0].el ? THEME.accent : THEME.hot);
     }
-    if (!calm) lay(scenes.street, past, vh);
+    if (!calm) { lay(scenes.street, past, vh); grip(); }
 
     const s = statement.getBoundingClientRect();
     if (seen(s)) reveal(said, calm ? 1 : span(vh - s.top, vh * .35, vh * .55 + s.height * .62), THEME.accent, .28);
@@ -238,7 +250,10 @@
         articles.forEach((a, i) => { a.classList.toggle('now', i === active); a.classList.toggle('past', i < active); }); steps.forEach((s, i) => s.classList.toggle('on', i <= active));
         if (!calm) plate?.pane.animate([{ backgroundPosition: '0% 0, 0 0' }, { backgroundPosition: '100% 0, 0 0' }], { duration: 1100, delay: 800, easing: 'ease-in-out' });
         $('#exhibit').ariaLabel = `3D model standing for ${projects[active].name}. Use the left and right arrow keys to turn it.`; }
-      const b = exhibit.ready ? exhibit.update(active, dt) : 0, tones = THEME.panels || [THEME.field, THEME.support];
+      // A phone has two scenes to draw during the dive, so this one takes every other frame.
+      const turns = load.touch && dive < 1, skip = turns && (odd = !odd); spare = skip ? spare + dt : spare;
+      if (!skip) { cover = exhibit.ready ? exhibit.update(active, dt + spare) : 0; spare = 0; }
+      const b = cover, tones = THEME.panels || [THEME.field, THEME.support];
       field.style.backgroundColor = tones[exhibit.shown % tones.length];
       field.style.clipPath = `circle(${(b * 125).toFixed(2)}% at 50% 74%)`;
       ring.style.clipPath = `circle(${(b > 0 ? b * 125 + 9 * Math.sin(b * Math.PI) : 0).toFixed(2)}% at 50% 74%)`;
@@ -274,17 +289,21 @@
     requestAnimationFrame(frame); // asked for first, so that one bad frame can't stop the page
     const dt = clamp((now - then) / 1000 || .016, 0, .05); then = now;
     // The scenes hold still for the moment the colours change, so the ring runs smoothly.
-    if (!LOADER.covered && !hold) { entry = Math.max(0, entry - dt / 1.7); keepUp(dt); paint(even(dt)); } // resizing empties the canvas, so it comes before drawing
+    if (!LOADER.covered && !hold) { entry = Math.max(0, entry - dt / 1.7); keepUp(dt); const t = performance.now(); paint(even(dt)); work += (performance.now() - t - work) * .1; } // resizing empties the canvas, so it comes before drawing
   };
   // When the computer can't keep up, draw the scene in view with fewer pixels until it can.
   // It stays sharp enough to look right: never under 0.9 of the screen's own points.
-  let slow = -1, shown = null;
+  let slow = -1, shown = null, work = 0; // work: how long the script takes for a frame. When that is what holds things up, fewer pixels don't help.
   const keepUp = dt => {
-    slow += ((dt > .021 ? 1 : 0) - slow) * .02;
+    const { touch } = load; slow += ((dt > .021 ? 1 : 0) - slow) * (touch ? .05 : .02);
     const s = [[stage, 'street'], [plot, 'site'], [panel, 'exhibit']].find(([el]) => !(el === stage && dive >= 1) && seen(el.getBoundingClientRect())), view = s && scenes[s[1]];
     if (view !== shown) { shown = view; slow = -1; }
-    const ratio = view?.ready ? view.renderer.getPixelRatio() : 0; if (slow < .5 || ratio <= .9) return;
-    view.renderer.setPixelRatio(Math.max(.9, ratio * .8)); view.resize(); slow = -1;
+    if (!view?.ready || slow < .5) return;
+    // First leave out what nobody notices. Resizing takes a moment, so it waits until the car isn't in the middle of something.
+    if (load.level < 3) { load.level++; slow = touch ? -.5 : -1; return; }
+    const ratio = view.renderer.getPixelRatio(); if (ratio <= .9 || work > 9 || dive > 0 && dive < 1) return;
+    for (const s of touch ? Object.values(scenes) : [view]) if (s?.ready && s.renderer.getPixelRatio() > .9) { s.renderer.setPixelRatio(Math.max(.9, ratio * .8)); s.resize(); }
+    slow = -1;
   };
 
   // Dark and light. Repainting the scenes takes a moment, so the new sky sets off from the button at once and covers the page while that happens.
@@ -364,13 +383,16 @@
   requestAnimationFrame(frame);
 
   // Behind the loading screen, get every scene ready, so that nothing has to stop for it later.
-  const start = performance.now(), patience = 3500;
+  const start = performance.now(), patience = load.touch ? 8000 : 3500; // a phone can't build a scene while you scroll, so there it all happens first
   const ready = async name => { const s = need(name); await pause(); while (s && !s.ready && performance.now() - start < 15000) await new Promise(r => setTimeout(r, 30)); };
-  LOADER.step(.3); await ready('street'); paint(0);
+  // Play a few moments of a scene behind the loading screen. The first time is always the slowest, and this way nobody sees it.
+  const rehearse = async (name, moments) => { const s = scenes[name]; if (plain || calm || !s?.ready) return; for (const m of moments) { if (performance.now() - start > patience) return; s.update(m, 0); await pause(); } };
+  LOADER.step(.3); await ready('street'); await rehearse('street', [.3, .5, .68, .95, 1.1, 1.25, Street.HOLD, 1.5, 0]); paint(0);
   let done = .55;
   for (const name of ['exhibit', 'site']) { LOADER.step(done); if (!plain && performance.now() - start < patience) await ready(name); done += .2; }
+  await rehearse('site', [.2, .6, .83, .9, 1.1, 1.5, 1.9, 0].map(t => t / Site.at(1)));
   LOADER.step(done); // and the reflections for the other half of the switch
-  for (const s of Object.values(scenes)) if (!plain && s?.ready && performance.now() - start < patience && !CAR.has(s.renderer, otherTheme())) { CAR.surroundings(s.renderer, otherTheme()); await pause(); }
+  for (const s of Object.values(scenes)) if (!plain && s?.ready && performance.now() - start < 3500 && !CAR.has(s.renderer, otherTheme())) { CAR.surroundings(s.renderer, otherTheme()); await pause(); }
   await LOADER.launch(() => { entry = calm ? 0 : 1.3; then = performance.now(); paint(0); });
   warmUp();
 })();

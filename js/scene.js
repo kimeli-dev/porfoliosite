@@ -177,7 +177,7 @@
       this.camera = new T.PerspectiveCamera(); this.camera.up.set(0, -1, 0); this.at = new T.Vector3(); this.wet = wet;
       this.uniforms = { tMirror: { value: this.target.texture }, uMirror: { value: new T.Matrix4() }, uWet: { value: wet } };
     }
-    resize(w, h) { const k = small() ? 0.35 : 0.5; this.target.setSize(Math.max(4, Math.round(w * k)), Math.max(4, Math.round(h * k))); }
+    resize(w, h) { const k = load.touch ? 0.3 : small() ? 0.35 : 0.5; this.target.setSize(Math.max(4, Math.round(w * k)), Math.max(4, Math.round(h * k))); }
     draw(renderer, scene, camera, hide) {
       camera.updateMatrixWorld();
       const c = this.camera, at = camera.getWorldDirection(this.at);
@@ -265,7 +265,7 @@
   // What every view does when the colours change. Nothing is rebuilt, so it takes a few milliseconds.
   function recolour(view, theme, wet) {
     const pal = paletteOf(theme), env = CAR.surroundings(view.renderer, theme);
-    view.theme = theme; view.mirror.wet = view.mirror.uniforms.uWet.value = wet;
+    view.theme = theme; view.beat = -1; view.mirror.wet = view.mirror.uniforms.uWet.value = wet;
     view.scene.traverse(o => {
       if (o.geometry?.userData.runs) repaint(o.geometry, pal);
       for (const m of [o.material].flat()) if (m?.envMap && !m.userData.studio) m.envMap = env;
@@ -299,7 +299,7 @@
     const r = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
     r.debug.checkShaderErrors = false; // this check stalls the first frames
     r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap;
-    r.setPixelRatio(Math.min(devicePixelRatio || 1, shadowSize > 1024 ? 2 : 1.6));
+    r.setPixelRatio(Math.min(devicePixelRatio || 1, shadowSize > 1024 ? 2 : load.touch ? 1.5 : 1.6));
     renderers.set(canvas, r); return r;
   }
 
@@ -309,10 +309,12 @@
   function prepare(view, acts = []) {
     const { renderer, scene, camera, canvas } = view;
     renderer.compile(scene, camera);
+    // Draw everything, also what the camera doesn't see yet, so that all of it is on the graphics card before it is needed.
+    const all = () => { const off = []; scene.traverse(o => { if (o.frustumCulled) { o.frustumCulled = false; off.push(o); } }); renderer.render(scene, camera); for (const o of off) o.frustumCulled = true; };
     const wait = () => renderer.info.programs.every(p => p.isReady()) ? next(0) : setTimeout(wait, 30);
     const next = i => {
-      if (i === acts.length) { view.ready = true; return canvas.classList.add('ready'); }
-      acts[i].visible = true; renderer.render(scene, camera); acts[i].visible = false; setTimeout(next, 0, i + 1);
+      if (i === acts.length) { all(); view.ready = true; return canvas.classList.add('ready'); }
+      acts[i].visible = true; all(); acts[i].visible = false; setTimeout(next, 0, i + 1);
     };
     wait();
   }
@@ -328,6 +330,10 @@
     sun.color.set(L.color); sun.intensity = L.sun; sun.hemi.color.set(L.sky); sun.hemi.groundColor.set(L.floor); sun.hemi.intensity = L.hemi;
   }
   const small = () => Math.min(innerWidth, innerHeight) < 700;
+  /* How much is left out to keep things moving: 0 nothing, up to 3. Phones start at 1, and js/main.js raises it when frames come late.
+     The reflections and the car's mirrors are redrawn less often; each draws most of the scene once more. */
+  const load = { touch: matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 900, level: 0 }; if (load.touch) load.level = 1;
+  const due = (view, every = 1 + load.level) => (view.beat = (view.beat || 0) + 1) % every === 0;
 
   /* ---------- the street ---------- */
 
@@ -428,7 +434,7 @@
     resize() {
       const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return;
       this.w = w; this.h = h;
-      const ratio = this.renderer.getPixelRatio(); this.renderer.setSize(w, h, false); this.mirror.resize(w * ratio, h * ratio);
+      const ratio = this.renderer.getPixelRatio(); this.renderer.setSize(w, h, false); this.mirror.resize(w * ratio, h * ratio); this.beat = -1;
       this.glow[0].material.uniforms.uScale.value = this.sparks.material.uniforms.uScale.value = h * ratio;
       const aspect = this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
       this.tall = aspect < 0.9;
@@ -518,13 +524,14 @@
       const wet = this.mirror.wet > 0 && this.plan < 1 && p < 1.48;
       // Seen through the windscreen, the reflections can be a few frames old.
       this.turn = (this.turn || 0) + 1;
-      if (wet && (p < 1.1 || this.turn % (p < DRIVE[0] ? 4 : 2) === 0)) this.mirror.draw(this.renderer, this.scene, this.camera, [...this.flat, this.lines, this.car.lights, this.car.shade, this.glow[1]]);
+      const spare = load.level > 0 && p > HOLD, fresh = wet && !spare && (p < 1.1 ? due(this) : this.turn % (p < DRIVE[0] ? 4 + load.level * 2 : 2) === 0);
+      if (fresh) this.mirror.draw(this.renderer, this.scene, this.camera, [...this.flat, this.lines, this.car.lights, this.car.shade, this.glow[1]]);
       // The car's own mirrors take turns, one small picture every other frame
-      if (p > 0.74 && p < 1.48 && (this.turn % 2 || p > DRIVE[0])) {
+      if (p > 0.74 && p < 1.48 && !spare && (load.level ? this.turn % (2 + load.level * 2) === 1 : this.turn % 2 || p > DRIVE[0])) {
         const list = this.views.filter(v => v.inside ? p > 1.04 : true), view = list[(this.next = (this.next || 0) + 1) % list.length];
         view?.draw(this.renderer, this.scene, [...this.views.map(v => v.glass), this.car.lights, this.car.shade, this.lines, ...(view.inside ? [this.car] : [])], this.glow[0].material.uniforms, this.mirror.uniforms.uWet);
       }
-      this.renderer.shadowMap.autoUpdate = (!wet && p < 1.1) || p > SHUT[0]; // while you get in, nothing that casts a shadow moves
+      this.renderer.shadowMap.autoUpdate = (!wet && p < 1.1) || (p > SHUT[0] && (!load.level || this.turn % (1 + load.level) === 0)); // while you get in, nothing that casts a shadow moves
       this.renderer.render(this.scene, this.camera); this.renderer.shadowMap.autoUpdate = true;
     }
 
@@ -647,7 +654,7 @@
 
     resize() {
       const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return;
-      const ratio = this.renderer.getPixelRatio(); this.renderer.setSize(w, h, false); this.mirror.resize(w * ratio, h * ratio);
+      const ratio = this.renderer.getPixelRatio(); this.renderer.setSize(w, h, false); this.mirror.resize(w * ratio, h * ratio); this.beat = -1;
       this.camera.aspect = w / h;
       const phone = upright(), d = Math.max(phone ? 46 : 36, (phone ? 34 : 33) / Math.min(1, w / h));
       // Leave room on the left for the app screen.
@@ -704,11 +711,11 @@
       const zoom = 1 - 0.16 * this.energy * (leaving ? ease(this.blast) : 1);
       if (Math.abs(zoom - this.camera.zoom) > 0.0005) { this.camera.zoom = zoom; this.camera.updateProjectionMatrix(); }
       const wet = rise > 0.6;
-      if (wet) this.mirror.draw(this.renderer, this.scene, this.camera, [this.stand, this.floor, this.dust]);
+      if (wet && due(this)) this.mirror.draw(this.renderer, this.scene, this.camera, [this.stand, this.floor, this.dust]);
       this.renderer.shadowMap.autoUpdate = !wet; this.renderer.render(this.scene, this.camera); this.renderer.shadowMap.autoUpdate = true;
       return ease(this.cover);
     }
   }
 
-  window.SCENE = { Street, Exhibit, clamp, span, ease, kit: { compile, solidOf, linesOf, cutMaterial, cutShadow, lineMaterial, Mirror, halos, pools, paletteOf, tintShared, recolour, makeRenderer, prepare, makeSun, small, rgb, random } };
+  window.SCENE = { Street, Exhibit, clamp, span, ease, kit: { compile, solidOf, linesOf, cutMaterial, cutShadow, lineMaterial, Mirror, halos, pools, paletteOf, tintShared, recolour, makeRenderer, prepare, makeSun, small, load, due, rgb, random } };
 })();

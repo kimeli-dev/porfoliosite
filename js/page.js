@@ -94,6 +94,15 @@
     row.addEventListener('focusin', () => { TOOLS.held = true; both.forEach(f => f(false)); light(true); }); row.addEventListener('focusout', () => { TOOLS.held = false; light(false); });
     both.push(light); $('.stack ul').append(row); turn.append(slab);
   });
+  // Phones show two small plates to a row; an odd one at the end gets a row of its own.
+  if (ranked.filter(([, ps]) => ps.length < 2).length % 2) $('.stack ul').lastElementChild.classList.add('lone');
+  // On phones the name in the corner leaves as soon as you scroll, and a line along the edge shows how far you are (css/style.css).
+  const line = $('.progress i'), alone = !CSS.supports('animation-timeline: scroll()');
+  const scrolled = () => {
+    document.documentElement.classList.toggle('scrolled', scrollY > 12);
+    if (alone) line.style.transform = `translateY(${(-100 + 100 * Math.min(1, scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight))).toFixed(2)}%)`;
+  };
+  addEventListener('scroll', scrolled, { passive: true }); scrolled();
   window.TOOLS = { light: both, held: false }; // js/main.js lights them in turn
   pile.style.setProperty('--n', ranked.length);
 

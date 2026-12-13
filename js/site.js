@@ -239,7 +239,7 @@
     resize() {
       const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return;
       const ratio = this.renderer.getPixelRatio(); this.w = w; this.h = h;
-      this.renderer.setSize(w, h, false); this.mirror.resize(w * ratio, h * ratio);
+      this.renderer.setSize(w, h, false); this.mirror.resize(w * ratio, h * ratio); this.beat = -1;
       this.glow[0].material.uniforms.uScale.value = h * ratio; this.contacts.resize(h * ratio); this.leap.resize(h * ratio);
       this.camera.aspect = w / h; this.tall = w / h < 0.9;
       // Tall, narrow screens need the camera further back. Close to the car it stays where it is and uses a wider lens.
@@ -341,7 +341,7 @@
       this.contacts.update(t >= OPEN[0], this.still ? 1 : span(t, ...RISE), this.still ? 9 : t - LAUNCH, dt, this.time, this.still, this.camera.position);
 
       const wet = this.mirror.wet > 0;
-      if (wet) this.mirror.draw(this.renderer, this.scene, this.camera, [...this.flat, this.plan, this.car.lights, this.car.shade, this.leap.group, this.glow[1]]);
+      if (wet && K.due(this)) this.mirror.draw(this.renderer, this.scene, this.camera, [...this.flat, this.plan, this.car.lights, this.car.shade, this.leap.group, this.glow[1]]);
       this.renderer.shadowMap.autoUpdate = !wet; this.renderer.render(this.scene, this.camera); this.renderer.shadowMap.autoUpdate = true;
     }
   };

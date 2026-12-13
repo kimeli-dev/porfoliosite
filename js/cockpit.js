@@ -14,6 +14,10 @@
     return new T.ExtrudeGeometry(s, { depth: d - 2 * b, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelSegments: 3, curveSegments: 6 }).translate(0, 0, b - d / 2);
   }
 
+  /* The two screens are drawn in ordinary memory. Drawn on the graphics card, every new picture would have to be fetched back from it
+     first, and the car would stutter just as they light up. Phones get smaller ones. */
+  const pen = c => c.getContext('2d', { willReadFrequently: true }), size = SCENE.kit.load.touch ? .625 : 1;
+
   /* ---------- the big screen ---------- */
 
   // Small white drawings of the buildings, in a box from -50 to 50. `hole` is the colour behind them.
@@ -33,7 +37,7 @@
   class Screen {
     constructor(projects, title, name) {
       this.projects = projects.slice(0, 8); this.title = title; this.name = name; this.last = '';
-      this.c = document.createElement('canvas'); this.c.width = 1120; this.c.height = 700; // drawn on a grid of 1600 by 1000
+      this.c = document.createElement('canvas'); this.c.width = 1120 * size; this.c.height = Math.round(700 * size); // drawn on a grid of 1600 by 1000
       this.map = new T.CanvasTexture(this.c); this.map.colorSpace = T.SRGBColorSpace; this.map.anisotropy = 8;
     }
     // How the tiles are laid out, and the first one while it opens: x, y, width and height as parts of the screen, and how far it has grown.
@@ -48,9 +52,9 @@
     // `wake` from 0, switched off, to 1, all tiles there. `open` from 0 to 1 opens the first one until it is the whole screen, while the others fly past.
     draw(theme, wake, open) {
       const key = [theme.field, wake.toFixed(3), open.toFixed(3)].join(); if (key === this.last) return;
-      if (open > 0 && open < 1 && (this.rest = !this.rest)) return; // every other picture is enough while it all flies past
+      if ((open > 0 && open < 1 || wake > 0 && wake < 1) && (this.rest = !this.rest)) return; // every other picture is enough while it all flies past
       this.last = key;
-      const { c, projects } = this, g = c.getContext('2d'), W = 1600, H = 1000, font = (w, s) => `${w} ${s}px Archivo, "Arial Narrow", Arial, sans-serif`;
+      const { c, projects } = this, g = pen(c), W = 1600, H = 1000, font = (w, s) => `${w} ${s}px Archivo, "Arial Narrow", Arial, sans-serif`;
       g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0); g.globalAlpha = 1; g.fillStyle = theme.paper; g.fillRect(0, 0, W, H);
       const haze = g.createRadialGradient(W * .8, H * 1.05, 0, W * .8, H * 1.05, W * .75); haze.addColorStop(0, theme.accent); haze.addColorStop(1, 'transparent');
       g.globalAlpha = .34; g.fillStyle = haze; g.fillRect(0, 0, W, H);
@@ -92,11 +96,11 @@
   /* ---------- the instruments behind the wheel ---------- */
 
   class Dials {
-    constructor() { this.c = document.createElement('canvas'); this.c.width = 1024; this.c.height = 400; this.map = new T.CanvasTexture(this.c); this.map.colorSpace = T.SRGBColorSpace; this.map.anisotropy = 8; this.last = ''; }
+    constructor() { this.c = document.createElement('canvas'); this.c.width = 1024 * size; this.c.height = 400 * size; this.map = new T.CanvasTexture(this.c); this.map.colorSpace = T.SRGBColorSpace; this.map.anisotropy = 8; this.last = ''; }
     draw(theme, wake) {
       const key = theme.accent + wake.toFixed(2); if (key === this.last) return; this.last = key;
-      const g = this.c.getContext('2d'), on = span(wake, 0, .25), sweep = wake < .62 ? ease(span(wake, .12, .42)) * (1 - ease(span(wake, .42, .62))) : 0;
-      g.globalAlpha = 1; g.fillStyle = '#05060b'; g.fillRect(0, 0, 1024, 400); g.globalAlpha = on;
+      const g = pen(this.c), on = span(wake, 0, .25), sweep = wake < .62 ? ease(span(wake, .12, .42)) * (1 - ease(span(wake, .42, .62))) : 0;
+      g.setTransform(size, 0, 0, size, 0, 0); g.globalAlpha = 1; g.fillStyle = '#05060b'; g.fillRect(0, 0, 1024, 400); g.globalAlpha = on;
       const dial = (x, y, r, n, rest, label, red) => {
         const A = Math.PI * .78, B = Math.PI * 2.22, at = k => A + (B - A) * k;
         g.strokeStyle = 'rgba(255,255,255,.16)'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke();
