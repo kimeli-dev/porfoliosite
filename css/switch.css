@@ -43,6 +43,7 @@ html:not(.dark) .mode.new::before, html:not(.dark) .mode.new::after { border-col
    They come back when you stop, or under the pointer and the keyboard. The menu shows only its icons then; what can be pressed reaches further than it looks.
    --tiny is how small they get and --wide the width of the switch, which the menu moves up to. */
 header { --tiny: .42; --wide: 108px; }
+header nav { position: relative; z-index: 1; } /* small, it lies over the empty part of the switch's button */
 .dial, nav { transform-origin: 100% 0; transition: transform .45s cubic-bezier(.3, 1.2, .5, 1), opacity .3s; }
 header nav a { position: relative; transition: -webkit-text-fill-color .2s, color .25s, background-color .25s; }
 @media (min-width: 821px), (min-aspect-ratio: 1/1) {
@@ -54,7 +55,7 @@ header nav a { position: relative; transition: -webkit-text-fill-color .2s, colo
 .scrolling header nav:not(:hover, :has(:focus-visible)) a svg { opacity: 1; transform: none; }
 .scrolling header nav:not(:hover, :has(:focus-visible)) a::after { content: ''; position: absolute; inset: -10px 0 -70px; }
 .scrolling header nav:not(:hover, :has(:focus-visible)) a:first-child::after { left: -50px; }
-.scrolling header nav:not(:hover, :has(:focus-visible)) a:last-child::after { right: -14px; }
+.scrolling header nav:not(:hover, :has(:focus-visible)) a:last-child::after { right: -10px; }
 .scrolling .mode.new::before, .scrolling .mode.new::after { visibility: hidden; }
 /* A finger leaves :hover behind after a tap, so there it doesn't count. */
 @media (hover: none) {
@@ -64,11 +65,13 @@ header nav a { position: relative; transition: -webkit-text-fill-color .2s, colo
   .scrolling header nav:not(:has(:focus-visible)) a svg { opacity: 1; transform: none; }
   .scrolling header nav:not(:has(:focus-visible)) a::after { content: ''; position: absolute; inset: -10px 0 -50px; }
   .scrolling header nav:not(:has(:focus-visible)) a:first-child::after { left: -50px; }
-  .scrolling header nav:not(:has(:focus-visible)) a:last-child::after { right: -10px; }
+  .scrolling header nav:not(:has(:focus-visible)) a:last-child::after { right: -6px; }
 }
 @media (max-width: 820px) and (max-aspect-ratio: 1/1) {
   header { --tiny: .5; --wide: 44px; }
   /* The icon takes the place of its word as well. */
   .scrolling header nav:not(:has(:focus-visible)) a svg { transform: translateY(6px) scale(1.5); }
 }
+@media (max-width: 339px) and (max-aspect-ratio: 1/1) { header { --tiny: .58; } }
+@media (min-aspect-ratio: 1/1) and (max-height: 500px) { header { --tiny: .5; --wide: 46px; } }
 @media (forced-colors: active) { .mode { border: 2px solid ButtonText; } }
