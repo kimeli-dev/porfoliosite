@@ -287,6 +287,40 @@
     add(new T.BoxGeometry(.02, .24, .72).translate(2.2, y, 0), mats.dark); for (let i = -4; i <= 4; i++) add(new T.BoxGeometry(.006, .004, .7).translate(2.212, y + i * .022, 0), mats.gun);
   }
 
+  /* Joins the pieces in `group` that share a material into one, because each piece is an order of its own for the graphics card, up to
+     three times a frame: for the picture, its shadow and its reflection. Pieces that move by themselves, or are in `keep`, stay apart.
+     With `deep` it also does the groups inside. */
+  function weld(group, { keep = [], deep = false } = {}) {
+    const bags = new Map(), done = new Map();
+    for (const o of [...group.children]) {
+      if (deep && o.isGroup) weld(o, { keep, deep });
+      if (!o.isMesh || o.children.length || !o.visible || keep.includes(o)) continue;
+      const { geometry: g } = o, ms = [o.material].flat(), n = g.index ? g.index.count : g.attributes.position.count; o.updateMatrix();
+      for (const part of ms.length > 1 ? g.groups : [{ start: 0, count: n, materialIndex: 0 }]) { const m = ms[part.materialIndex]; if (!bags.has(m)) bags.set(m, []); bags.get(m).push({ o, g, start: part.start, count: Math.min(part.count, n - part.start) }); }
+    }
+    for (const [m, list] of bags) {
+      const first = list[0].o; if (list.length < 2 && !Array.isArray(first.material)) continue;
+      let verts = 0, total = 0; const at = list.map(p => { const v = verts; verts += p.g.attributes.position.count; total += p.count; return v; });
+      const pos = new Float32Array(verts * 3), nor = new Float32Array(verts * 3), uv = new Float32Array(verts * 2), index = new Uint32Array(total), geo = new T.BufferGeometry(); let k = 0;
+      list.forEach(({ o, g, start, count }, i) => {
+        const b = new T.BufferGeometry(); b.setAttribute('position', g.attributes.position.clone()); b.setAttribute('normal', g.attributes.normal.clone()); b.applyMatrix4(o.matrix);
+        pos.set(b.attributes.position.array, at[i] * 3); nor.set(b.attributes.normal.array, at[i] * 3); if (g.attributes.uv) uv.set(g.attributes.uv.array, at[i] * 2);
+        for (let j = start; j < start + count; j++) index[k++] = at[i] + (g.index ? g.index.getX(j) : j);
+        done.set(o, true);
+      });
+      geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setAttribute('normal', new T.BufferAttribute(nor, 3)); geo.setAttribute('uv', new T.BufferAttribute(uv, 2)); geo.setIndex(new T.BufferAttribute(index, 1));
+      const one = new T.Mesh(geo, m); one.castShadow = first.castShadow; one.receiveShadow = first.receiveShadow; one.renderOrder = first.renderOrder; group.add(one);
+    }
+    for (const o of done.keys()) group.remove(o);
+    return group;
+  }
+
+  // Four wheels from one, so they are built once. Only what gives the shadow its shape casts one.
+  function wheelSet(mats) {
+    const one = weld(wheel(mats)); one.traverse(o => { if (o.isMesh) o.castShadow = [mats.rubber, mats.alloy, mats.gun].includes(o.material); });
+    return () => one.clone();
+  }
+
   /* What there is to see from below, for a car that leaves the ground: trays with ribs and bolts, a brace, the exhaust from end to end,
      and the arms, springs and shafts at the wheels. Everything of one material is joined into one mesh. */
   function underbody(mats, add) {
@@ -374,9 +408,9 @@
 
   window.CAR = { FRONT,
     curve,
-    parts: { SCALE, TYRE, AXLES, skin, material, wheel, headlights }, // also used by js/car911.js
+    parts: { SCALE, TYRE, AXLES, skin, material, wheelSet, weld, headlights }, // also used by js/car911.js
     // The shapes are the same for every car, so they are only worked out once.
-    shapes: () => shapes = shapes || { body: skin(bodySection, TAIL, NOSE, 120, 48, true), cabin: skin(cabinSection, -2.05, 1.12, 84, 36, false) },
+    shapes: (fine = SCENE.kit.load.touch ? .74 : 1) => shapes = shapes || { body: skin(bodySection, TAIL, NOSE, Math.round(120 * fine), 2 * Math.round(24 * fine), true), cabin: skin(cabinSection, -2.05, 1.12, Math.round(84 * fine), 2 * Math.round(18 * fine), false) },
     /* `u` holds uDir and uCut, the plane that divides solid from blueprint. `env` is what the paint reflects.
        With `boot` the lid is a part of its own: car.open(0 to 1) lifts it, and car.shine(where, how bright, time) makes the badge on it sparkle. */
     build(u, theme, env, lineMat, boot) {
@@ -453,10 +487,10 @@
       const fin = new T.Shape(); fin.moveTo(-.09, 0); fin.lineTo(.08, 0); fin.lineTo(-.055, .058); fin.lineTo(-.085, .05); fin.closePath();
       add(new T.ExtrudeGeometry(fin, { depth: .012, bevelEnabled: true, bevelSize: .006, bevelThickness: .008, bevelSegments: 2 }).translate(-.98, roof(-.98) - .008, -.006), mats.paint);
 
-      const wheels = [];
+      const wheels = [], wheel = wheelSet(mats);
       for (const x of AXLES) for (const s of [-1, 1]) {
         const hub = new T.Group(); hub.position.set(x, TYRE, s * .8); if (s < 0) hub.rotation.y = Math.PI;
-        const w = wheel(mats); w.userData.way = s; hub.add(w);
+        const w = wheel(); w.userData.way = s; hub.add(w);
         add(new T.TorusGeometry(.172, .034, 10, 18, 1.05).rotateZ(x > 0 ? 2.6 : -.55).scale(1, 1, 1.25), mats.caliper, hub).position.z = .014;
         shell.add(hub); wheels.push(w); if (x > 0) (car.steering = car.steering || []).push(hub);
       }
@@ -470,7 +504,7 @@
 
       headlights(car, 3.35, .96, .98);
 
-      shell.traverse(o => { if (o.isMesh) o.castShadow = true; });
+      shell.traverse(o => { if (o.isMesh && !wheels.includes(o.parent)) o.castShadow = o.material !== halo; }); weld(shell); if (boot) weld(lid);
       if (boot) {
         // Inside: a carpeted tub, a strip of light down each side and one under the lid, and struts that hold it up
         const tub = new T.Group(), lamp = new T.MeshBasicMaterial({ color: '#ffe3ba' }); shell.add(tub); tub.visible = false;

@@ -299,7 +299,7 @@
     const r = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
     r.debug.checkShaderErrors = false; // this check stalls the first frames
     r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap;
-    r.setPixelRatio(Math.min(devicePixelRatio || 1, shadowSize > 1024 ? 2 : load.touch ? 1.5 : 1.6));
+    r.setPixelRatio(Math.min(devicePixelRatio || 1, shadowSize > 1024 ? 2 : load.touch ? (canvas.id === 'exhibit' ? 1.5 : 1.35) : 1.6));
     renderers.set(canvas, r); return r;
   }
 
@@ -310,11 +310,25 @@
     const { renderer, scene, camera, canvas } = view;
     renderer.compile(scene, camera);
     // Draw everything, also what the camera doesn't see yet, so that all of it is on the graphics card before it is needed.
-    const all = () => { const off = []; scene.traverse(o => { if (o.frustumCulled) { o.frustumCulled = false; off.push(o); } }); renderer.render(scene, camera); for (const o of off) o.frustumCulled = true; };
+    // Every part once. On a phone a few pieces at a time, so that the loading screen keeps moving meanwhile.
+    const all = async (from = scene) => {
+      const list = [], rest = [];
+      if (from !== scene) { scene.traverse(o => { if (o.geometry) rest.push([o, o.layers.mask]); }); from.traverse(o => { if (o.geometry) rest.splice(rest.findIndex(r => r[0] === o), 1); }); for (const [o] of rest) o.layers.mask = 0; }
+      from.traverse(o => { if (o.geometry) { list.push([o, o.frustumCulled, o.layers.mask]); o.frustumCulled = false; } });
+      const n = load.touch ? 40 : list.length;
+      if (load.touch) for (const [o] of list) o.layers.mask = 0;
+      for (let i = 0; i < list.length; i += n) {
+        const part = list.slice(i, i + n); if (load.touch) for (const [o, , mask] of part) o.layers.mask = mask;
+        renderer.render(scene, camera); if (load.touch) { for (const [o] of part) o.layers.mask = 0; await new Promise(r => setTimeout(r)); }
+      }
+      for (const [o, mask] of rest) o.layers.mask = mask;
+      for (const [o, culled, mask] of list) { o.frustumCulled = culled; o.layers.mask = mask; }
+    };
     const wait = () => renderer.info.programs.every(p => p.isReady()) ? next(0) : setTimeout(wait, 30);
-    const next = i => {
-      if (i === acts.length) { all(); view.ready = true; return canvas.classList.add('ready'); }
-      acts[i].visible = true; all(); acts[i].visible = false; setTimeout(next, 0, i + 1);
+    const next = async i => {
+      if (!i) await all();
+      if (i === acts.length) { view.ready = true; return canvas.classList.add('ready'); }
+      acts[i].visible = true; await all(acts[i]); acts[i].visible = false; setTimeout(next, 0, i + 1);
     };
     wait();
   }
@@ -334,6 +348,12 @@
      The reflections and the car's mirrors are redrawn less often; each draws most of the scene once more. */
   const load = { touch: matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 900, level: 0 }; if (load.touch) load.level = 1;
   const due = (view, every = 1 + load.level) => (view.beat = (view.beat || 0) + 1) % every === 0;
+
+  // The car hides much of the street, and its cabin hides much of the car. Drawn in that order, with the ground last, what is hidden costs next to nothing.
+  const nearFirst = ({ car, flat }) => {
+    const solid = o => o.isMesh && ![o.material].flat().some(m => m.transparent);
+    car.shell.traverse(o => { if (solid(o)) o.renderOrder = -2; }); car.inside?.room.traverse(o => { if (solid(o)) o.renderOrder = -3; }); for (const o of flat) o.renderOrder = 1;
+  };
 
   /* ---------- the street ---------- */
 
@@ -399,7 +419,7 @@
       this.glow = [halos(lamps, this.u, theme.warm || '#ffffff', 3.2), pools(lamps, this.u, theme.warm || '#ffffff', 3.4)]; this.scene.add(...this.glow);
       this.wake = 1;
       this.bulbs = lamps.slice(0, 5).map(([x, y, z]) => { const l = new T.PointLight(theme.warm || '#ffffff', 26, 11, 1.7); l.position.set(x, y - 0.3, z); l.userData.home = l.position.clone(); this.scene.add(l); return l; });
-      this.flat = [ground, road];
+      this.flat = [ground, road]; nearFirst(this);
       // Sparks that rise where the wave passes as the street comes back
       const dots = [], luck = []; for (let i = 0; i < 1500; i++) { const a = rnd() * Math.PI * 2, r = 1.5 + Math.sqrt(rnd()) * 42; dots.push(Math.cos(a) * r, 0.1, LANE + Math.sin(a) * r); luck.push(rnd()); }
       this.sparks = new T.Points(buffer({ position: [dots, 3], luck: [luck, 1] }), new T.ShaderMaterial({
@@ -717,5 +737,5 @@
     }
   }
 
-  window.SCENE = { Street, Exhibit, clamp, span, ease, kit: { compile, solidOf, linesOf, cutMaterial, cutShadow, lineMaterial, Mirror, halos, pools, paletteOf, tintShared, recolour, makeRenderer, prepare, makeSun, small, load, due, rgb, random } };
+  window.SCENE = { Street, Exhibit, clamp, span, ease, kit: { compile, solidOf, linesOf, cutMaterial, cutShadow, lineMaterial, Mirror, halos, pools, paletteOf, tintShared, recolour, makeRenderer, prepare, makeSun, small, load, due, nearFirst, rgb, random } };
 })();

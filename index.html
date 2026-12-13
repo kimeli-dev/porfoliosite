@@ -86,12 +86,13 @@
 <script src="js/loader.js"></script>
 <script src="js/message.js"></script>
 <script>
-  // Show the page first, then bring in the 3D.
-  requestAnimationFrame(() => setTimeout(() => {
+  // Show the page first, then bring in the 3D. The tower on the loading screen has to be on its way down by then, so that nothing can hold it up.
+  const down = LOADER.falling, soon = new Promise(r => setTimeout(r, 1000));
+  requestAnimationFrame(() => Promise.race([down, soon]).then(() => setTimeout(() => {
     for (const src of ['vendor/three.min.js', 'js/buildings.js', 'js/car.js', 'js/car911.js', 'js/scene.js', 'js/cockpit.js', 'js/computer.js', 'js/contacts.js', 'js/leap.js', 'js/site.js', 'js/main.js']) {
       const s = document.createElement('script'); s.src = src; s.async = false; document.body.append(s);
     }
-  }));
+  })));
 </script>
 </body>
 </html>

@@ -26,6 +26,7 @@
   // In steps, so the page can be scrolled and clicked in between.
   const pause = () => new Promise(r => setTimeout(r));
   try {
+    if (SCENE.kit.load.touch && !calm) { CAR911.shapes(); await LOADER.soon; } // the one long sum that doesn't need the graphics card
     const gl = SCENE.kit.makeRenderer($('#street'), SCENE.kit.small() ? 1024 : 2048), warm = CAR.warm(gl, THEME);
     CAR911.shapes(); await warm;
     // Both halves of the switch, so that even the first press is answered at once.
@@ -78,7 +79,7 @@
     const short = upright() || innerHeight <= 500, tight = upright() && panel.clientHeight < 280; root.classList.toggle('fitted', short); root.classList.toggle('tight', tight);
     float.style.top = ''; if (!short) return;
     const roof = 60, floor = panel.clientHeight - parseFloat(getComputedStyle(title).bottom) - Math.min(upright() ? 58 : 112, panel.clientHeight * .2) * .96;
-    float.style.top = (roof + floor) / 2 + 'px'; screens.forEach(s => s.style.setProperty('--k', Math.max(.45, Math.min(1, (floor - roof) / (s.offsetHeight || 1) * .97)).toFixed(3)));
+    float.style.top = (roof + floor) / 2 + 'px'; screens.forEach(s => s.style.setProperty('--k', Math.max(.45, Math.min(1, (floor - roof) / (s.offsetHeight || 1) * .97) * (upright() ? .86 : 1)).toFixed(3)));
   };
   let timer, active = -1, way = 1, rolling = 0;
   // The name on the panel: the old letters roll away, the new ones roll in.
@@ -386,7 +387,7 @@
   const start = performance.now(), patience = load.touch ? 8000 : 3500; // a phone can't build a scene while you scroll, so there it all happens first
   const ready = async name => { const s = need(name); await pause(); while (s && !s.ready && performance.now() - start < 15000) await new Promise(r => setTimeout(r, 30)); };
   // Play a few moments of a scene behind the loading screen. The first time is always the slowest, and this way nobody sees it.
-  const rehearse = async (name, moments) => { const s = scenes[name]; if (plain || calm || !s?.ready) return; for (const m of moments) { if (performance.now() - start > patience) return; s.update(m, 0); await pause(); } };
+  const rehearse = async (name, moments) => { const s = scenes[name]; if (plain || calm || !s?.ready) return; for (const m of moments) { if (performance.now() - start > patience) return; s.update(m, 0); await new Promise(r => setTimeout(r, load.touch ? 24 : 0)); } };
   LOADER.step(.3); await ready('street'); await rehearse('street', [.3, .5, .68, .95, 1.1, 1.25, Street.HOLD, 1.5, 0]); paint(0);
   let done = .55;
   for (const name of ['exhibit', 'site']) { LOADER.step(done); if (!plain && performance.now() - start < patience) await ready(name); done += .2; }

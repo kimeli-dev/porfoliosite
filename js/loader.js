@@ -6,7 +6,7 @@ window.LOADER = (function () {
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches, wait = ms => new Promise(r => setTimeout(r, ms));
   // The first visit gets the whole show. After that the tower goes up faster.
   let first = true; try { first = !localStorage.getItem('visited'); localStorage.setItem('visited', '1'); } catch { /* private browsing */ }
-  const pace = first ? 0.2 : 0.12, stacked = still ? 0 : (0.1 + FLOORS * pace + 0.35) * 1000, began = performance.now();
+  const pace = first && !matchMedia('(pointer: coarse)').matches ? 0.2 : first ? 0.14 : 0.12, stacked = still ? 0 : (0.1 + (FLOORS - 1) * pace + 0.86) * 1000, began = performance.now();
 
   const lights = THEME.windows || ['#ffd196', '#ffe6bd', '#ffbd75'], poly = (points, fill) => `<path fill="${fill}" d="M${points.map(p => p.join(' ')).join('L')}z"/>`;
   // A block seen from the corner. `w` is half its width and `h` its height.
@@ -34,21 +34,33 @@ window.LOADER = (function () {
   // The cover with a round hole of radius r at (x, y).
   const hole = (x, y, r) => `polygon(evenodd, 0px 0px, ${innerWidth}px 0px, ${innerWidth}px ${innerHeight}px, 0px ${innerHeight}px, 0px 0px, ${Array.from({ length: 73 }, (_, i) => `${(x + Math.cos(i / 36 * Math.PI) * r).toFixed(1)}px ${(y + Math.sin(i / 36 * Math.PI) * r).toFixed(1)}px`).join(', ')})`;
 
+  /* The line moves the whole time, at the pace loading took last time. What has really been done makes it hurry up or slow down,
+     so it neither jumps nor stops. The browser runs it by itself, however busy the page is. */
+  let usual = 7000; try { usual = Math.min(15000, Math.max(1500, +localStorage.getItem('loading') || 7000)); } catch { /* private browsing */ }
+  const along = Array.from({ length: 25 }, (_, i) => .02 + .96 * (1 - Math.exp(-i / 24 * 5))); // ever slower, so it never arrives before the work is done
+  const creep = bar.animate({ transform: along.map(v => `scaleX(${v.toFixed(4)})`) }, { duration: usual * 2.6, fill: 'both' });
+  // The first floor sets off when the page behind has been painted for the first time; that takes a phone a moment.
+  const beat = () => new Promise(requestAnimationFrame), falling = still ? Promise.resolve() : Promise.race([beat().then(beat).then(beat).then(beat), wait(900)]).then(() => { box.classList.add('lands'); return beat(); });
   let going;
   const api = {
-    covered: true,
+    covered: true, touch: matchMedia('(pointer: coarse)').matches,
+    // `stacked`: the tower stands. Most of a second after it is started, the 3D stops everything for a moment. `soon` is early enough
+    // to lose little time, and late enough for that moment to come after the last floor has landed.
+    soon: falling.then(() => wait(Math.max(0, stacked - 950))), stacked: falling.then(() => wait(stacked)),
+    falling,
     // How much of the work is done, from 0 to 1.
-    step(v) { bar.style.transform = `scaleX(${v})`; },
+    step(v) { creep.updatePlaybackRate(Math.min(2.5, Math.max(.45, 1 + (v - 1 + Math.exp(-creep.effect.getComputedTiming().progress * 5)) * 2))); },
     // `show` is called at the moment the page comes into view.
     launch(show = () => {}) { return going = going || run(show); }
   };
   async function run(show) {
-    api.step(1);
+    try { localStorage.setItem('loading', Math.round(performance.now() - began)); } catch { /* private browsing */ }
+    const at = new DOMMatrix(getComputedStyle(bar).transform).a; creep.cancel(); bar.animate({ transform: [`scaleX(${at})`, 'scaleX(1)'] }, { duration: 480, easing: 'cubic-bezier(.4, 0, .3, 1)', fill: 'forwards' });
     const reveal = () => { api.covered = false; try { show(); } finally { release(); } };
     if (still) { reveal(); await box.animate({ opacity: [1, 0] }, { duration: 300, fill: 'forwards' }).finished; return box.remove(); }
-    await wait(Math.max(0, stacked - (performance.now() - began)));
+    await api.stacked;
     // The top lands, and every light comes on.
-    box.classList.add('done'); await wait(520);
+    box.classList.add('done'); await wait(700);
     const go = (el, frames, options) => el.animate(frames, { fill: 'forwards', ...options });
     const rocket = $('.rocket'), r = $('.pad').getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
     go($('.track'), { opacity: [1, 0] }, { duration: 200 });
@@ -56,15 +68,16 @@ window.LOADER = (function () {
     box.querySelectorAll('.smoke').forEach((s, i) => { const side = i % 2 ? 1 : -1, k = 1 + (i >> 1); go(s, [{ transform: 'scale(.2)', opacity: 0 }, { opacity: .75, offset: .25 }, { transform: `translate(${side * k * 42}px, ${-6 - (i % 3) * 12}px) scale(${1.1 + k * .28})`, opacity: 0 }], { duration: 950, delay: 160 + k * 25, easing: 'cubic-bezier(.1,.7,.3,1)' }); });
     // Crouch, then up.
     go(rocket, [{ transform: 'none', easing: 'cubic-bezier(.3,0,.4,1)' }, { transform: 'translateY(5px) scale(1.07,.9)', offset: .3, easing: 'cubic-bezier(.6,0,.9,.5)' }, { transform: `translateY(${-(y + 320)}px) scale(.94,1.1)` }], { duration: 950 });
+    $('.halo').style.left = x + 'px'; $('.halo').style.top = y + 'px';
     await wait(400);
     reveal();
     for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); // the first pictures take longest
     const far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) + 20, open = { duration: 1050, easing: 'cubic-bezier(.6, 0, .2, 1)' }, halo = $('.halo');
     go($('.pad'), { opacity: [1, 0] }, { duration: 250 });
-    halo.style.left = x + 'px'; halo.style.top = y + 'px';
     // Its bright edge is 120px from the middle. `top` doesn't change, but keeps the ring in step with the hole.
-    go(halo, { transform: ['scale(0)', `scale(${far / 120})`], opacity: [1, 1, 0], top: [y + 'px', y + 'px'] }, open);
-    await go($('.cover'), { clipPath: [hole(x, y, 0), hole(x, y, far)] }, open).finished;
+    go(halo, { transform: ['scale(.01)', `scale(${far / 120})`], opacity: [1, 1, 0], ...(api.touch ? {} : { top: [y + 'px', y + 'px'] }) }, open);
+    // Cutting the hole means painting the whole screen again every time. A phone lets the sky dissolve behind the ring of light instead.
+    await go($('.cover'), api.touch ? { opacity: [1, 1, 0], offset: [0, .12, 1] } : { clipPath: [hole(x, y, 0), hole(x, y, far)] }, api.touch ? { duration: 900, easing: 'ease-in-out' } : open).finished;
     box.remove();
   }
   // Whatever goes wrong, never leave anyone looking at the loading screen.

@@ -191,7 +191,7 @@
 
       const lineMat = this.lineMat = K.lineMaterial({ ...shared, uCut: { value: 999 } }, K.rgb(theme.line));
       this.car = CAR.build(city, theme, CAR.studio(this.renderer), lineMat, true); this.car.lines.visible = false; this.car.position.z = ROAD + 1.2; this.scene.add(this.car);
-      this.leap = new Leap(this.car, rnd); this.scene.add(this.leap.group);
+      K.nearFirst(this); this.leap = new Leap(this.car, rnd); this.scene.add(this.leap.group);
       this.contacts = new Contacts(ways, { from: new T.Vector3(BOOT[0] + 0.42, 0.86, BOOT[1]), wait: new T.Vector3(BOOT[0] - 0.75, 3.15, BOOT[1]), room: this.floors[FLOORS], wall: -D / 2 + 0.475, env: this.env, shared, title: window.PORTFOLIO?.boardTitle || 'Contact', name: window.PORTFOLIO?.name || 'Dev' });
       this.scene.add(this.contacts.group);
       // By day the lamps are there but off.
@@ -230,7 +230,7 @@
         const letter = new T.Group(), sheet = new T.PlaneGeometry((Math.ceil(w) + PAD * 2) * K * fit, (168 + PAD * 2) * K * fit).translate(0, H * fit / 2, 0); letter.position.x = middle * K * fit;
         const edge = new T.MeshBasicMaterial({ map: face, alphaTest: .5, side: T.DoubleSide, color: new T.Color(tint).lerp(new T.Color(theme.night || theme.ink), theme.dark ? .62 : .45) }), dull = new T.MeshBasicMaterial({ map: face.clone(), alphaTest: .5, side: T.DoubleSide, color: new T.Color(theme.buildings.support) });
         dull.map.needsUpdate = true;
-        for (let d = 1; d <= 9; d++) { const o = new T.Mesh(sheet, edge); o.position.z = -d * .045; letter.add(o); }
+        const stack = new T.Group(); for (let d = 1; d <= 9; d++) { const o = new T.Mesh(sheet, edge); o.position.z = -d * .045; stack.add(o); } letter.add(...CAR.parts.weld(stack).children);
         letter.add(new T.Mesh(sheet, dull)); const lit = new T.Mesh(sheet, new T.MeshBasicMaterial({ map: glow, transparent: true, depthWrite: false, side: T.DoubleSide, fog: false })); lit.position.z = .012; lit.renderOrder = 2; letter.add(lit);
         this.sign.add(letter); this.letters.push({ letter, lit, edge, tone: edge.color.clone(), x: letter.position.x });
       }
@@ -339,6 +339,9 @@
 
       this.camera.updateMatrixWorld();
       this.contacts.update(t >= OPEN[0], this.still ? 1 : span(t, ...RISE), this.still ? 9 : t - LAUNCH, dt, this.time, this.still, this.camera.position);
+
+      // The desk upstairs only throws shadows once the camera is on its way in.
+      if (upstairs !== this.near) { this.near = upstairs; this.contacts.computer.g.traverse(o => { o.userData.casts ??= o.castShadow; o.castShadow = upstairs && o.userData.casts; }); }
 
       const wet = this.mirror.wet > 0;
       if (wet && K.due(this)) this.mirror.draw(this.renderer, this.scene, this.camera, [...this.flat, this.plan, this.car.lights, this.car.shade, this.leap.group, this.glow[1]]);

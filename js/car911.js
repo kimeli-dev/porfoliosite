@@ -190,7 +190,8 @@
   let shapes;
   window.CAR911 = {
     looking,
-    shapes: () => shapes = shapes || { body: P.skin(bodySection, TAIL, NOSE, 130, 52, true), cabin: P.skin(cabinSection, -2.16, 1.02, 90, 36, false) },
+    // A phone gets a little more than half the triangles; on a screen that small nobody can tell.
+    shapes: (fine = SCENE.kit.load.touch ? .74 : 1) => shapes = shapes || { body: P.skin(bodySection, TAIL, NOSE, Math.round(130 * fine), 2 * Math.round(26 * fine), true), cabin: P.skin(cabinSection, -2.16, 1.02, Math.round(90 * fine), 2 * Math.round(18 * fine), false) },
     /* The same arguments and the same controls as CAR.build. With `cabin` there is also an inside (js/cockpit.js):
        car.enter(true) shows it, car.door(0 to 1) opens the driver's door and car.inside has the screens. */
     build(u, theme, env, lineMat, cabin) {
@@ -253,10 +254,10 @@
       const lip = []; for (let i = 0; i <= 18; i++) { const z = (i / 9 - 1) * .66, x = -2.1 + z * z * .2, hit = meet([x, 2, z], [0, -1, 0]); if (hit) lip.push(new T.Vector3(x, hit.point.y + .008, z)); }
       add(new T.TubeGeometry(new T.CatmullRomCurve3(lip), 40, .014, 8), mats.paint);
 
-      const wheels = [];
+      const wheels = [], wheel = P.wheelSet(mats);
       for (const x of AXLES) for (const s of [-1, 1]) {
         const hub = new T.Group(); hub.position.set(x, TYRE, s * (x > 0 ? .768 : .785)); if (s < 0) hub.rotation.y = Math.PI;
-        const w = P.wheel(mats); w.userData.way = s; hub.add(w);
+        const w = wheel(); w.userData.way = s; hub.add(w);
         add(new T.TorusGeometry(.172, .034, 10, 18, 1.05).rotateZ(x > 0 ? 2.6 : -.55).scale(1, 1, 1.25), mats.caliper, hub).position.z = .014;
         shell.add(hub); wheels.push(w); if (x > 0) (car.steering = car.steering || []).push(hub);
       }
@@ -267,7 +268,7 @@
       car.lines = new T.LineSegments(g, lineMat); shell.add(car.lines);
 
       P.headlights(car, 3.05, 1.05, .95);
-      shell.traverse(o => { if (o.isMesh) o.castShadow = true; });
+      shell.traverse(o => { if (o.isMesh && !wheels.includes(o.parent)) o.castShadow = true; }); { const keep = car.mirrors.map(m => m.glass); P.weld(shell, { keep }); P.weld(door, { keep }); }
       if (cabin) {
         const skins = new T.Group(), lining = { color: 0x24252f, roughness: .85, clearcoat: .01, envMapIntensity: .35, side: T.BackSide }, three = { value: 3 }, two = { value: 2 };
         // (the markings need a trace of clearcoat, or their shader does not compile)

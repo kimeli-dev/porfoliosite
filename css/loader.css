@@ -1,6 +1,6 @@
 /* The loading screen (js/loader.js). Only transform and opacity move, so it never stutters while the 3D is prepared. */
 .loader { position: fixed; inset: 0; z-index: 100; overflow: hidden; }
-.loader .cover { position: absolute; inset: 0; background: radial-gradient(circle at 50% 62%, color-mix(in srgb, var(--horizon) 85%, transparent), transparent 62vmin), var(--field); }
+.loader .cover { position: absolute; inset: 0; will-change: opacity; background: radial-gradient(circle at 50% 62%, color-mix(in srgb, var(--horizon) 85%, transparent), transparent 62vmin), var(--field); }
 .loader .cover::before { content: ''; position: absolute; left: 50%; top: 45%; width: min(64vh, 84vw); aspect-ratio: 1; margin: calc(min(64vh, 84vw) / -2); border-radius: 50%; background: radial-gradient(circle at 34% 28%, color-mix(in srgb, var(--sun) 70%, #fff), var(--sun) 62%); opacity: .5; animation: load-moon 1.1s both cubic-bezier(.2, .9, .3, 1); }
 .dark .loader .cover::after { content: ''; position: absolute; inset: 0; background:
   radial-gradient(1.3px 1.3px at 12% 22%, #fff, transparent), radial-gradient(1px 1px at 28% 64%, #cfd3ff, transparent), radial-gradient(1.6px 1.6px at 43% 12%, #fff, transparent), radial-gradient(1px 1px at 57% 48%, #b8b4ff, transparent), radial-gradient(1.3px 1.3px at 71% 28%, #fff, transparent), radial-gradient(1px 1px at 84% 72%, #cfd3ff, transparent);
@@ -10,32 +10,34 @@
 @media (min-width: 821px) and (min-height: 640px) { .loader .site { transform: scale(1.55); } }
 .loader .pad { position: absolute; left: -120px; top: -50px; width: 240px; height: 100px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--shade) 50%, transparent) 40%, transparent); }
 .loader .rocket { position: absolute; left: -70px; bottom: -32px; width: 140px; transform-origin: 50% 100%; will-change: transform; }
-.loader .stacked { position: relative; height: 100px; transform-origin: 50% 100%; animation: load-thud var(--pace) calc(.1s + .3s) 6 ease-out; }
-.loader .floor { position: absolute; left: 0; bottom: calc(var(--i) * 27px); width: 140px; height: 100px; animation: load-land .52s calc(.1s + var(--i) * var(--pace)) both; }
+.loader .stacked { position: relative; height: 100px; transform-origin: 50% 100%; animation: load-thud .34s calc(.1s + .62s + 5 * var(--pace)) ease-in-out; }
+.loader .floor { position: absolute; left: 0; bottom: calc(var(--i) * 27px); width: 140px; height: 100px; transform-origin: 50% 100%; will-change: transform, opacity; animation: load-land .86s calc(.1s + var(--i) * var(--pace)) both; }
 .loader .floor svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.loader .lit { opacity: 0; animation: load-lights 2.6s calc(.75s + var(--i) * var(--pace)) infinite; }
-/* Falls, squashes, settles */
+.loader .lit { opacity: 0; animation: load-lights 2.6s calc(.95s + var(--i) * var(--pace)) infinite; will-change: opacity; }
+/* js/loader.js says when to begin */
+.loader:not(.lands) :is(.floor, .stacked, .lit) { animation-play-state: paused; }
+/* Each floor glides down, slows as it arrives and gives a little. Nothing but transform and opacity may change in here, or the
+   browser hands the whole thing to the thread that is busy with the 3D, and it stutters. */
 @keyframes load-land {
-  0% { transform: translateY(-62vh); opacity: 0; animation-timing-function: cubic-bezier(.5, 0, .9, .6); }
-  12% { opacity: 1; }
-  58% { transform: none; animation-timing-function: ease-out; }
-  70% { transform: scale(1.07, .87); transform-origin: 50% 100%; animation-timing-function: ease-in-out; }
-  86% { transform: translateY(-5px) scale(.985, 1.03); }
+  0% { transform: translateY(-46vh); opacity: 0; animation-timing-function: cubic-bezier(.36, .02, .3, 1); }
+  22% { opacity: 1; }
+  74% { transform: none; animation-timing-function: ease-in-out; }
+  86% { transform: scale(1.022, .965); animation-timing-function: ease-in-out; }
   100% { transform: none; opacity: 1; }
 }
-@keyframes load-thud { 0%, 100% { transform: none; } 25% { transform: scale(1.03, .965); } 65% { transform: scale(.995, 1.008); } }
+@keyframes load-thud { 0%, 100% { transform: none; } 45% { transform: scale(1.012, .985); } }
 @keyframes load-lights { 0% { opacity: 0; } 6%, 60% { opacity: .95; } 80% { opacity: .45; } 100% { opacity: 0; } }
 .loader .cap { animation: none; opacity: 0; bottom: calc(6 * 27px - 9px); }
-.loader.done .cap { animation: load-land .52s both; }
-.loader.done .lit { animation: none; opacity: 1; transition: opacity .12s calc(.3s + var(--i) * .035s); }
-.loader.done .stacked { animation: load-crown .4s .3s ease-out; }
+.loader.done .cap { animation: load-land .7s both; }
+.loader.done .lit { animation: none; opacity: 1; transition: opacity .12s calc(.46s + var(--i) * .035s); }
+.loader.done .stacked { animation: load-crown .4s .5s ease-in-out; }
 @keyframes load-crown { 25% { transform: scale(1.04, .95); } 65% { transform: scale(.99, 1.015); } }
 .loader .beacon { position: absolute; left: 65px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--warm); box-shadow: 0 0 18px 6px color-mix(in srgb, var(--warm) 70%, transparent); }
-.loader.done .beacon::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1px solid var(--warm); animation: load-ping .6s .34s both ease-out; }
+.loader.done .beacon::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1px solid var(--warm); animation: load-ping .6s .52s both ease-out; }
 @keyframes load-ping { from { transform: none; opacity: 1; } to { transform: scale(16); opacity: 0; } }
-.loader .flame { position: absolute; left: 45px; top: calc(100% - 22px); width: 50px; height: 90px; opacity: 0; transform-origin: 50% 0; border-radius: 40% 40% 50% 50% / 20% 20% 80% 80%; background: radial-gradient(ellipse at 50% 0, #fff, var(--warm) 40%, #ff6a2b 62%, transparent 72%); }
-.loader .smoke { position: absolute; left: -38px; top: -34px; width: 76px; height: 76px; border-radius: 50%; opacity: 0; background: radial-gradient(closest-side, color-mix(in srgb, var(--letters) 75%, #fff), transparent); }
+.loader .flame { position: absolute; left: 45px; top: calc(100% - 22px); width: 50px; height: 90px; opacity: 0; will-change: transform, opacity; transform-origin: 50% 0; border-radius: 40% 40% 50% 50% / 20% 20% 80% 80%; background: radial-gradient(ellipse at 50% 0, #fff, var(--warm) 40%, #ff6a2b 62%, transparent 72%); }
+.loader .smoke { position: absolute; left: -38px; top: -34px; width: 76px; height: 76px; border-radius: 50%; opacity: 0; will-change: transform, opacity; background: radial-gradient(closest-side, color-mix(in srgb, var(--letters) 75%, #fff), transparent); }
 .loader .track { position: absolute; left: -70px; top: 74px; width: 140px; height: 5px; border-radius: 5px; overflow: hidden; background: color-mix(in srgb, var(--ink) 18%, transparent); }
-.loader .track i { display: block; height: 100%; border-radius: inherit; background: var(--ink); transform: scaleX(.04); transform-origin: 0 50%; transition: transform .6s cubic-bezier(.2, .8, .3, 1); }
-.loader .halo { position: absolute; width: 300px; height: 300px; margin: -150px 0 0 -150px; transform: scale(0); background: radial-gradient(closest-side, transparent 70%, color-mix(in srgb, var(--warm) 80%, #fff) 79.5%, #fff 80.5%, color-mix(in srgb, var(--spark) 60%, transparent) 84%, transparent 100%); }
+.loader .track i { display: block; height: 100%; border-radius: inherit; background: var(--ink); transform: scaleX(.02); transform-origin: 0 50%; will-change: transform; }
+.loader .halo { position: absolute; width: 300px; height: 300px; margin: -150px 0 0 -150px; will-change: transform, opacity; transform: scale(.01); opacity: 0; background: radial-gradient(closest-side, transparent 70%, color-mix(in srgb, var(--warm) 80%, #fff) 79.5%, #fff 80.5%, color-mix(in srgb, var(--spark) 60%, transparent) 84%, transparent 100%); }
 @media (prefers-reduced-motion: reduce) { .loader *, .loader *::before, .loader *::after { animation: none !important; } .loader .cap, .loader .lit { opacity: 1; } }
