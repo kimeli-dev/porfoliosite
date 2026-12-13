@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b0a1f"/><stop offset="1" stop-color="#2a23a0"/></linearGradient>
+    <linearGradient id="moon" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b8b4ff"/><stop offset="1" stop-color="#5a51f2"/></linearGradient>
+    <linearGradient id="left" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f67ff"/><stop offset="1" stop-color="#4a41e6"/></linearGradient>
+    <linearGradient id="right" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a32c4"/><stop offset="1" stop-color="#231c86"/></linearGradient>
+    <clipPath id="tile"><rect width="64" height="64" rx="15"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <path fill="url(#sky)" d="M0 0h64v64H0z"/>
+    <circle cx="45" cy="19" r="14" fill="url(#moon)"/>
+    <path fill="#e3e5ff" d="M30 7 49 16.500 30 26 11 16.500z"/>
+    <path fill="url(#left)" d="M11 16.500 30 26v38H11z"/>
+    <path fill="url(#right)" d="M49 16.500 30 26v38h19z"/>
+    <path fill="#ffc98a" d="M14 23.500l5.500 2.750v8L14 31.500zM21.500 27.250 27 30v8l-5.500-2.750zM14 37l5.500 2.750v8L14 45zM21.500 54.250 27 57v7h-5.500z"/>
+    <path fill="#ffb05c" d="M46 23.500l-5.500 2.750v8L46 31.500zM38.500 40.750 33 43.500v8l5.500-2.750zM46 50.500l-5.500 2.750v8L46 58.500z"/>
+    <path fill="#8f89ff" d="M21.500 40.750 27 43.500v8l-5.500-2.750zM14 50.500l5.500 2.750v8L14 58.500z"/>
+    <path fill="#5f57e8" d="M38.500 27.250 33 30v8l5.500-2.750zM46 37l-5.500 2.750v8L46 45zM38.500 54.250 33 57v7h5.500z"/>
+  </g>
+</svg>

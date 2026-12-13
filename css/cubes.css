@@ -1,0 +1,21 @@
+/* The playable Applause Cubes screen (layouts.cubes in js/screens.js). Every name starts with gc-. */
+.is-cubes.show .gc-go { pointer-events: auto; }
+.gc-ring { position: relative; height: 150px; perspective: 520px; overflow: hidden; margin: -6px -6px 0; --half: 20px; }
+.gc-ring::after { content: ''; position: absolute; left: 4%; right: 4%; bottom: 12px; height: 3px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 35%, transparent); }
+.gc-cube { position: absolute; left: 18px; bottom: 28px; width: calc(var(--half) * 2); height: calc(var(--half) * 2); transform-style: preserve-3d; transform: rotateX(-18deg) rotateY(28deg); }
+.gc-cube + .gc-cube { left: auto; right: 18px; }
+.gc-cube i { position: absolute; inset: 0; border: 2px solid var(--c); border-radius: 4px; background: color-mix(in srgb, var(--c) 42%, transparent); box-shadow: 0 0 12px color-mix(in srgb, var(--c) 60%, transparent); }
+.gc-cube i:nth-child(1) { transform: translateZ(var(--half)); }
+.gc-cube i:nth-child(2) { transform: rotateY(90deg) translateZ(var(--half)); }
+.gc-cube i:nth-child(3) { transform: rotateY(180deg) translateZ(var(--half)); }
+.gc-cube i:nth-child(4) { transform: rotateY(-90deg) translateZ(var(--half)); }
+.gc-cube i:nth-child(5) { transform: rotateX(90deg) translateZ(var(--half)); }
+.gc-cube i:nth-child(6) { transform: rotateX(-90deg) translateZ(var(--half)); }
+.gc-spark { position: absolute; left: calc(50% - 4px); top: 64px; width: 8px; height: 8px; border-radius: 50%; opacity: 0; }
+.gc-shout { position: absolute; left: 50%; top: 4px; transform: translateX(-50%); opacity: 0; font-size: 30px; font-weight: 850; font-stretch: 70%; white-space: nowrap; }
+.gc-stats { display: flex; justify-content: space-between; font-weight: 600; }
+.gc-stats b { font-size: 21px; font-weight: 800; font-stretch: 78%; font-variant-numeric: tabular-nums; }
+.gc-go { display: block; width: 100%; min-height: 46px; margin-top: 10px; padding: 12px; border: 0; border-radius: 14px; background: var(--accent); color: #fff; font: 700 16px/1 Archivo, Arial, sans-serif; cursor: pointer; }
+.gc-go:hover { background: var(--ink); color: var(--paper); }
+.gc-go:active { transform: scale(.97); }
+@media (max-width: 820px) { .gc-ring { height: 112px; --half: 16px; } .gc-cube { bottom: 24px; left: 14px; } .gc-cube + .gc-cube { right: 14px; } .gc-spark { top: 44px; } .gc-shout { font-size: 25px; top: 0; } }

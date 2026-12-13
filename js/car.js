@@ -1,0 +1,453 @@
+/* The car: a BMW-style M coupe, modelled in metres and scaled up to suit the street.
+   The body is one smooth skin stretched over cross-sections, the way real car bodies are drawn.
+   Creases, shut lines, glass, grilles and lamps are added in the shader, so they stay sharp up close.
+   It drives towards +x with its wheels on y = 0. Change its paint with `car` in js/themes.js.
+   BMW's name and roundel belong to BMW AG; this is a fan tribute, not an official model. */
+(function () {
+  const T = THREE, SCALE = 1.54, AXLES = [1.5, -1.357], TYRE = 0.345, ARCH = 0.392;
+
+  // A smooth curve through [x, value] points that never overshoots them.
+  function curve(points) {
+    const n = points.length, slope = [], m = [];
+    for (let i = 0; i < n - 1; i++) slope.push((points[i + 1][1] - points[i][1]) / (points[i + 1][0] - points[i][0]));
+    for (let i = 0; i < n; i++) m.push(i === 0 ? slope[0] : i === n - 1 ? slope[n - 2] : slope[i - 1] * slope[i] <= 0 ? 0 : 2 * slope[i - 1] * slope[i] / (slope[i - 1] + slope[i]));
+    return x => {
+      if (x <= points[0][0]) return points[0][1];
+      if (x >= points[n - 1][0]) return points[n - 1][1];
+      let i = 0; while (x > points[i + 1][0]) i++;
+      const h = points[i + 1][0] - points[i][0], t = (x - points[i][0]) / h, a = t * t * t, b = t * t;
+      return (2 * a - 3 * b + 1) * points[i][1] + (a - 2 * b + t) * h * m[i] + (3 * b - 2 * a) * points[i + 1][1] + (a - b) * h * m[i + 1];
+    };
+  }
+
+  // Lower body, tail to nose: centre line, shoulder line, half width, underside.
+  const TAIL = -2.44, NOSE = 2.35;
+  const deck = curve([[-2.44, .915], [-2.39, .985], [-2.28, 1.005], [-2, .99], [-1.3, .975], [-.6, .95], [.3, .93], [1.05, .92], [1.5, .89], [1.9, .83], [2.14, .772], [2.28, .715], [2.35, .655]]);
+  const shoulder = curve([[-2.44, .87], [-2.36, .925], [-2.1, .94], [-1.6, .95], [-1.3, .945], [-.8, .9], [-.3, .875], [.4, .867], [1.05, .88], [1.5, .875], [1.85, .815], [2.1, .752], [2.28, .69], [2.35, .635]]);
+  const width = curve([[-2.44, .74], [-2.35, .84], [-2.12, .9], [-1.75, .93], [-1.357, .955], [-.85, .915], [-.1, .895], [.7, .905], [1.5, .945], [1.83, .93], [2.03, .878], [2.17, .785], [2.28, .63], [2.35, .42]]);
+  const under = curve([[-2.44, .33], [-2.3, .24], [-2, .185], [-1, .15], [1, .145], [2, .145], [2.25, .155], [2.35, .185]]);
+  // Cabin: roof line, half width at the waist and at the roof.
+  const roof = curve([[-2.05, .975], [-1.78, 1.035], [-1.38, 1.182], [-.97, 1.308], [-.5, 1.378], [-.1, 1.385], [.2, 1.345], [.5, 1.232], [.82, 1.07], [1.12, .91]]);
+  const waist = curve([[-2.05, .5], [-1.7, .66], [-1.2, .755], [-.5, .795], [.2, .795], [.6, .768], [.9, .705], [1.12, .56]]);
+  const crown = curve([[-2.05, .42], [-1.7, .5], [-1.2, .555], [-.5, .59], [.1, .6], [.5, .59], [.9, .56], [1.12, .48]]);
+
+  // Cross-sections from the sill (0) up and over to the centre line (1), as [z, y].
+  function bodySection(x) {
+    const d = deck(x), s = Math.min(shoulder(x), d + .03), w = width(x), u = under(x), h = s - u;
+    return [[w * .9, u], [w * .96, u + h * .08], [w * .972, u + h * .34], [w, u + h * .64], [w * .99, u + h * .85], [w * .94, s - h * .03], [w * .84, s + .004],
+      [w * .6, s * .42 + d * .58], [w * .3, d - .004], [0, d]];
+  }
+  function cabinSection(x) {
+    const r = roof(x), a = waist(x), b = crown(x), y = Math.min(shoulder(x), deck(x)) - .04, h = Math.max(.01, r - y);
+    return [[a, y], [a * .985, y + h * .18], [a * .66 + b * .34, y + h * .48], [a * .2 + b * .8, y + h * .8], [b * .9, y + h * .925], [b * .62, y + h * .98], [b * .3, y + h * .998], [0, y + h]];
+  }
+  // Stretch a skin over the sections. uv.y runs from 0 at the sill to 1 at the centre line.
+  function skin(section, from, to, rows, cols, capped) {
+    const pos = [], uv = [], index = [], line = [], across = cols * 2 + 1;
+    const ring = x => {
+      const p = section(x), out = [];
+      const spline = new T.CatmullRomCurve3(p.map(([z, y]) => new T.Vector3(0, y, z)), false, 'centripetal');
+      for (let j = 0; j <= cols; j++) out.push(spline.getPoint(j / cols));
+      return out;
+    };
+    for (let i = 0; i <= rows; i++) {
+      // More slices towards the ends, where the shape turns quickly.
+      const t = i / rows, x = from + (to - from) * (t * .35 + .65 * (t - Math.sin(t * Math.PI * 2) / (Math.PI * 2))), r = ring(x);
+      for (let j = 0; j < across; j++) { const k = j <= cols ? j : cols * 2 - j, q = r[k]; pos.push(x, q.y, j <= cols ? q.z : -q.z); uv.push(t, k / cols); }
+    }
+    const at = (i, j) => i * across + j;
+    for (let i = 0; i < rows; i++) for (let j = 0; j < across - 1; j++) index.push(at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+    if (capped) for (const i of [0, rows]) {
+      // Close the nose and tail with a panel that bulges slightly, joined to the skin along its edge.
+      const sign = i ? 1 : -1, n = 12, y0 = pos[at(i, 0) * 3 + 1], y1 = pos[at(i, cols) * 3 + 1], x = pos[at(i, 0) * 3], half = Math.max(...Array.from({ length: cols + 1 }, (_, j) => pos[at(i, j) * 3 + 2]));
+      const row = j => {
+        const a = at(i, j), b = at(i, across - 1 - j), out = [a], y = pos[a * 3 + 1], z = pos[a * 3 + 2], h = (y - y0) / (y1 - y0) * 2 - 1;
+        for (let q = 1; q < n; q++) { const w = z * (1 - 2 * q / n); out.push(pos.length / 3); pos.push(x + sign * .042 * (1 - (w / half) ** 2) * (1 - h ** 4), y, w); uv.push(i ? 1 : 0, j / cols); }
+        return out.push(b), out;
+      };
+      let low = row(0);
+      for (let j = 1; j <= cols; j++) {
+        const high = row(j);
+        for (let q = 0; q < n; q++) i ? index.push(low[q], low[q + 1], high[q], low[q + 1], high[q + 1], high[q]) : index.push(low[q], high[q], low[q + 1], low[q + 1], high[q], high[q + 1]);
+        low = high;
+      }
+    }
+    // Contour lines for the blueprint view.
+    const seg = (a, b) => line.push(pos[a * 3], pos[a * 3 + 1], pos[a * 3 + 2], pos[b * 3], pos[b * 3 + 1], pos[b * 3 + 2]);
+    for (let i = 0; i <= rows; i += 5) for (let j = 0; j < across - 1; j++) seg(at(i, j), at(i, j + 1));
+    for (let j = 0; j < across; j += 6) for (let i = 0; i < rows; i++) seg(at(i, j), at(i + 1, j));
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new T.BufferAttribute(new Float32Array(uv), 2));
+    g.setIndex(index); g.computeVertexNormals();
+    return { g, line };
+  }
+
+  /* ---------- what the shader adds to the skin ----------
+     `m` is the position in metres, `az` the distance from the centre line, `v` the height around the section. */
+
+  const tools = `
+    float rbox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
+    float fill(float d, float px){ return 1. - smoothstep(0., px, d); }
+    // Distance to the nearest gap between panels
+    float seams(vec3 m){
+      float az = abs(m.z), d = 1.;
+      if (az > .7 && m.y > .232 && m.y < .95) { d = min(d, abs(m.x - .84 + .1 * smoothstep(.3, .85, m.y))); d = min(d, abs(m.x + .46 + .13 * smoothstep(.35, .9, m.y))); }
+      if (az > .7 && m.x > -.47 && m.x < .85) d = min(d, abs(m.y - .235));
+      if (m.x > .95 && m.x < 2.13 && m.y > .7) d = min(d, abs(az - .735 + .075 * smoothstep(1.2, 2.1, m.x)));
+      if (az < .665 && m.y > .69) d = min(d, abs(m.x - 2.2 + az * az * .2));
+      if (az < .66 && m.y > .9) d = min(d, abs(m.x + 1.98));
+      if (az < .67 && m.x < -2.2) d = min(d, abs(m.y - .575));
+      if (m.x < -1.98 && m.y > .575) d = min(d, abs(az - .665));
+      return d;
+    }
+    // Height of the pressed metal above the plain skin: creases, domes and gaps
+    float relief(vec3 m){
+      float az = abs(m.z), side = smoothstep(.62, .78, az), h = 0.;
+      float y1 = .795 - .012 * m.x; h += .0105 * exp(-abs(m.y - y1) / .03) * side * smoothstep(-2.15, -1.5, m.x) * (1. - smoothstep(.9, 1.5, m.x));
+      float y2 = .37 - .05 * m.x; h -= .02 * exp(-pow((m.y - y2) / .085, 2.)) * side * smoothstep(-.95, -.55, m.x) * (1. - smoothstep(.75, 1.1, m.x));
+      float top = smoothstep(.69, .75, m.y) * smoothstep(1., 1.25, m.x), run = clamp((m.x - 1.) / 1.25, 0., 1.);
+      h += .011 * exp(-abs(az - mix(.5, .25, run * run)) / .045) * top;
+      h += .006 * exp(-pow(az / .1, 2.)) * top;
+      float d = seams(m); h -= .0045 * exp(-d * d / .00003);
+      return h;
+    }
+    float seat(vec2 p, float lean){ p.x += (p.y - .6) * lean; float back = rbox(p - vec2(0., .84), vec2(.075, .22), .05), head = rbox(p - vec2(.005, 1.14), vec2(.045, .065), .035); return min(back, head); }`;
+
+  // The boot lid: everything behind the hinge line, between the rear wings and above the bumper.
+  const HINGE = [-1.98, .985];
+  const markings = {
+    body: `
+      if (uPart > .5) { float lid = step(m.x, -1.98) * step(az, .665) * step(.575, m.y); if (uPart > 1.5 ? lid < .5 : lid > .5) discard; }
+      for (int i = 0; i < 2; i++) { float ax = i == 0 ? ${AXLES[0].toFixed(3)} : ${AXLES[1].toFixed(3)}; if (az > .5 && length(m.xy - vec2(ax, ${TYRE})) < ${ARCH}) discard; }
+      float side = step(.7, az), front = step(2.02, m.x), back = step(m.x, -2.14);
+      float gap = 1. - smoothstep(.0016, .0022 + px * .8, seams(m));
+      // Door handle, side gill and black lower trim
+      float handle = fill(rbox(m.xy - vec2(-.37, .745), vec2(.095, .011), .01), px) * side;
+      float gill = fill(rbox(vec2(m.x - 1.0 + (m.y - .62) * .35, m.y - .62), vec2(.02, .085), .012), px) * side;
+      float sill = 1. - smoothstep(.2, .2 + px, m.y);
+
+      // Nose: wide centre intake, brake ducts in the corners, then the kidneys
+      float comb = step(.5, fract((az + floor(m.y / .022) * .5 * .03) / .03)) * step(.3, fract(m.y / .022));
+      float intake = front * fill(rbox(vec2(az, m.y - .272), vec2(.46 + (m.y - .272) * .5, .066), .03), px);
+      float duct = front * fill(rbox(vec2(az - .675 - (m.y - .34) * .38, m.y - .335), vec2(.085, .105), .03), px);
+      vec2 kp = vec2(az - .176 - (m.y - .545) * .13, m.y - .548); float kd = rbox(kp, vec2(.15, .098), .042);
+      float kidney = front * fill(kd, px), frame = kidney * smoothstep(-.02, -.02 + px, kd), inner = kidney - frame;
+      float slat = inner * smoothstep(.3, .42, abs(fract(kp.x / .034) - .5) * 2.) * .9;
+
+      // Tail: black diffuser and slim reflectors
+      float df = .4 - .24 * smoothstep(-2.36, -2.14, m.x); float diffuser = back * (1. - smoothstep(df, df + px, m.y));
+      float mirror = back * fill(rbox(vec2(az - .74, m.y - .47), vec2(.035, .012), .006), px);
+      trim = max(max(sill, gill), max(max(intake, duct), diffuser));
+      trim = max(trim, inner);
+      paint *= 1. - .95 * gap; trim = max(trim, gap); paint *= 1. - .25 * handle;
+      paint = mix(paint, vec3(.5, .52, .56) * comb * .22, max(intake, duct));
+      chrome = max(frame, slat * .55);
+      glow += uLamp * frame * uNight * .14;
+
+      // Headlamps: smoked lens, twin light rings and a bright projector in each
+      vec2 lp = vec2(az - .645, m.y - .625 - (az - .645) * .17);
+      float lens = front * fill(rbox(lp, vec2(.225, .043 + lp.x * .035), .016), px); glass = max(glass, lens);
+      for (int i = 0; i < 2; i++) {
+        vec2 q = lp - vec2(i == 0 ? -.108 : .065, -.001); float r = abs(rbox(q, vec2(.07, .028), .012)) - .003;
+        float open = 1. - step(.008, q.y) * step(abs(q.x), .05);
+        glow += uLamp * lens * (fill(r, px) * open * 3.4 + (1. - smoothstep(.006, .015, length(q))) * 4. + exp(-max(r, 0.) * 60.) * .16);
+      }
+      // Tail lamps: smoked lens with the L-shaped light
+      vec2 tp = vec2(az - .66, m.y - .79); float reach = smoothstep(-2.3, -2.12, m.x); float tail = back * fill(rbox(tp - vec2(0., .02 * reach), vec2(.275, .062 * (1. - reach)), .02 * (1. - reach)), px); glass = max(glass, tail);
+      float ell = max(fill(abs(tp.y + .03) - .0085, px) * step(-.235, tp.x), fill(abs(tp.x - .1 - tp.y * .5) - .012, px) * step(-.035, tp.y) * step(tp.y, .045));
+      glow += vec3(1., .03, .025) * tail * (ell * 4.2 + .16 + exp(-abs(tp.y + .03) * 34.) * .55);
+      glow += vec3(.6, .01, .01) * mirror;
+      if (!gl_FrontFacing) { trim = 1.; glass = chrome = 0.; glow = vec3(0.); }`,
+    cabin: `
+      px += fwidth(v);
+      // Windscreen, side windows with the kink at the rear corner, and rear screen
+      float screen = smoothstep(.55, .55 + px, v) * smoothstep(.33 - .1 * az, .33 - .1 * az + px, m.x);
+      float rear = smoothstep(.6, .6 + px, v) * (1. - smoothstep(-.9, -.9 + px, m.x)) * smoothstep(-1.83, -1.83 + px, m.x);
+      float top = .5 - .3 * smoothstep(-.6, -1.3, m.x) - .05 * smoothstep(.25, .8, m.x), kink = -1.27 + .2 * (1. - smoothstep(.06, .22, v));
+      float side = smoothstep(.06, .06 + px, v) * (1. - smoothstep(top, top + px, v)) * smoothstep(kink, kink + px, m.x) * (1. - smoothstep(.85, .85 + px, m.x));
+      float edge = smoothstep(.03, .03 + px, v) * (1. - smoothstep(top + .03, top + .03 + px, v)) * smoothstep(kink - .035, kink - .035 + px, m.x) * (1. - smoothstep(.89, .89 + px, m.x));
+      float post = side * (1. - smoothstep(.024, .024 + px, abs(m.x + .56 + (m.y - .95) * .25)));
+      glass = max(max(screen, rear), side); trim = max(edge - side, post); paint *= 1. - .85 * (1. - smoothstep(0., .014, v));
+      if (glass > 0.) {
+        // Look through the glass: seats, steering wheel and a line of light along the dashboard
+        vec3 ray = normalize(m - vC), cabinLight = vec3(0.); float far = 9.;
+        for (int i = 0; i < 2; i++) {
+          float z0 = i == 0 ? .36 : -.36, t = (z0 - m.z) / ray.z;
+          if (abs(ray.z) > .12 && t > 0. && t < 2.2) { vec3 q = m + ray * t; float s = fill(seat(vec2(q.x + .3, q.y), -.32), .012); if (s > .5 && t < far) { far = t; cabinLight = vec3(.03, .024, .026) * smoothstep(.5, 1.3, q.y); } }
+          t = (-.34 - m.x) / ray.x;
+          if (abs(ray.x) > .25 && t > 0. && t < 2.6) { vec3 q = m + ray * t; float s = fill(min(rbox(vec2(q.z - z0, q.y - .82), vec2(.2, .24), .09), rbox(vec2(q.z - z0, q.y - 1.13), vec2(.1, .065), .04)), .012); if (s > .5 && t < far) { far = t; cabinLight = vec3(.034, .027, .028) * smoothstep(.5, 1.3, q.y); } }
+        }
+        float t = (.6 - m.x) / ray.x; if (t > 0. && t < far) { vec3 q = m + ray * t; cabinLight += vec3(.25, .4, 1.) * (1. - smoothstep(.004, .016, abs(q.y - .93))) * step(abs(q.z), .62) * .3 * uNight; }
+        t = (.42 - m.x) / ray.x; if (t > 0. && t < far) { vec3 q = m + ray * t; cabinLight += vec3(.03) * (1. - smoothstep(.014, .024, abs(length(q.yz - vec2(.93, -.36)) - .16))); }
+        glow += cabinLight * glass * (1. - post);
+      }`
+  };
+
+  // Another car can bring its own markings: `own` is { tools, pressed, key }, where `pressed` are the markings with creases.
+  function material(options, u, marks, extra, own) {
+    const m = new T.MeshPhysicalMaterial(options); m.userData.studio = true;
+    m.onBeforeCompile = s => {
+      Object.assign(s.uniforms, u, extra);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vM, vC; varying vec2 vV;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(transformed, 1.)).xyz; vM = position;' + (marks ? 'vV = uv; vC = (inverse(modelMatrix) * vec4(cameraPosition, 1.)).xyz;' : ''));
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vM, vC; varying vec2 vV; uniform vec3 uDir; uniform float uCut;' + (marks ? ' uniform vec3 uLamp; uniform float uNight, uPart; uniform mat3 normalMatrix;' + (own ? own.tools : tools) : ''))
+        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (dot(vW, uDir) > uCut) discard;');
+      if (!marks) return;
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          vec3 m = vM, paint = diffuseColor.rgb, glow = vec3(0.); float v = vV.y, az = abs(m.z), trim = 0., glass = 0., chrome = 0.;
+          float px = fwidth(m.x) + fwidth(m.y) + fwidth(m.z) + .0006;
+          { ${marks} }
+          float bare = (1. - trim) * (1. - glass) * (1. - chrome);
+          diffuseColor.rgb = mix(mix(mix(paint, max(paint * .05, vec3(.01)), trim), vec3(.006, .007, .011), glass), vec3(.78, .8, .84), chrome);`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(mix(roughnessFactor, .5, trim), .035, glass), .16, chrome);')
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor * bare, 1., chrome);')
+        // Press the creases into the surface normal, then scatter metallic flake under the lacquer.
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          ${marks === (own ? own.pressed : markings.body) ? `float e = .0014, h0 = relief(m); vec3 slope = vec3(relief(m + vec3(e, 0., 0.)) - h0, relief(m + vec3(0., e, 0.)) - h0, relief(m + vec3(0., 0., e)) - h0) / e;
+          slope = normalMatrix * slope / length(normalMatrix[0]); slope -= normal * dot(slope, normal);
+          normal = normalize(normal - slope * (1. - glass) * (1. - smoothstep(.02, .07, px)));` : ''}
+          vec3 coat = normal; vec3 cell = floor(m * 420.); float near = 1. - smoothstep(.0012, .005, px);
+          normal = normalize(normal + (fract(sin(vec3(dot(cell, vec3(12.9, 78.2, 37.7)), dot(cell, vec3(39.3, 11.1, 83.2)), dot(cell, vec3(73.1, 52.2, 9.1)))) * 43758.5) - .5) * .13 * near * mix(.22, 1., smoothstep(.0013, .0034, px)) * bare);`)
+        .replace('#include <clearcoat_normal_fragment_maps>', '#include <clearcoat_normal_fragment_maps>\nclearcoatNormal = coat;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += glow;')
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= (1. - trim * .75) * (1. - chrome);');
+    };
+    m.customProgramCacheKey = () => own && marks ? own.key + (marks === own.pressed) : marks === markings.body ? 'car-body' : marks ? 'car-cabin' : 'car-part';
+    return m;
+  }
+
+  /* ---------- small parts ---------- */
+
+  // The roundel, for the bonnet, the boot and the wheel caps.
+  function roundel() {
+    const c = document.createElement('canvas'), n = 256, g = c.getContext('2d'), o = n / 2; c.width = c.height = n * 2; g.scale(2, 2);
+    const disc = (r, fill) => { g.beginPath(); g.arc(o, o, r, 0, Math.PI * 2); g.fillStyle = fill; g.fill(); };
+    disc(127, '#e8ebf2'); disc(119, '#0b0c10'); disc(72, '#e8ebf2');
+    for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(o, o); g.arc(o, o, 66, i * Math.PI / 2, (i + 1) * Math.PI / 2); g.closePath(); g.fillStyle = i % 2 ? '#ffffff' : '#0f7fd6'; g.fill(); }
+    g.fillStyle = '#ffffff'; g.font = '800 46px Archivo, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    [['B', -0.72], ['M', 0], ['W', 0.74]].forEach(([l, a]) => { g.save(); g.translate(o, o); g.rotate(a); g.fillText(l, 0, -94); g.restore(); });
+    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t;
+  }
+
+  function wheel(mats) {
+    const spin = new T.Group(), p = (r, z) => new T.Vector2(r, z), lathe = (pts, m) => { const o = new T.Mesh(new T.LatheGeometry(pts, 64).rotateX(Math.PI / 2), m); spin.add(o); return o; };
+    // Low-profile tyre with rounded shoulders and grooves
+    lathe([p(.275, -.125), p(.3, -.136), p(.328, -.128), p(.343, -.106), p(.345, -.06), p(.338, -.057), p(.338, -.047), p(.345, -.044), p(.345, -.006), p(.338, -.004), p(.338, .004), p(.345, .006), p(.345, .044), p(.338, .047), p(.338, .057), p(.345, .06), p(.343, .106), p(.328, .128), p(.3, .136), p(.275, .125)], mats.rubber);
+    // Rim: polished lip, then a dark barrel behind the spokes
+    lathe([p(.259, .066), p(.264, .112), p(.273, .13), p(.282, .128), p(.284, .104)], mats.alloy);
+    lathe([p(.268, .104), p(.255, .03), p(.25, -.115)], mats.dark);
+    // Brake disc with its bell
+    lathe([p(.085, -.002), p(.2, -.002), p(.2, -.03), p(.085, -.03)], mats.steel); lathe([p(.001, .02), p(.08, .018), p(.088, -.004)], mats.dark);
+    // Five double spokes that fan out towards the rim: polished faces, dark sides
+    for (let i = 0; i < 5; i++) for (const s of [-1, 1]) {
+      const a = r => s * (.17 + (r - .04) * .62), at = (r, w) => [Math.cos(a(r)) * r - Math.sin(a(r)) * w, Math.sin(a(r)) * r + Math.cos(a(r)) * w], shape = new T.Shape();
+      const rs = [.036, .09, .15, .21, .268], edge = [...rs.map(r => at(r, .0105 + r * .022)), ...rs.slice().reverse().map(r => at(r, -.0105 - r * .022))];
+      edge.forEach(([x, y], j) => j ? shape.lineTo(x, y) : shape.moveTo(x, y)); shape.closePath();
+      const g = new T.ExtrudeGeometry(shape, { depth: .02, bevelEnabled: true, bevelSize: .0035, bevelThickness: .005, bevelSegments: 2 }), q = g.attributes.position;
+      for (let k = 0; k < q.count; k++) { const r = Math.hypot(q.getX(k), q.getY(k)); q.setZ(k, q.getZ(k) + .052 + .42 * r * r); }
+      g.rotateZ(i * Math.PI * .4 + Math.PI / 2); g.computeVertexNormals(); spin.add(new T.Mesh(g, [mats.alloy, mats.gun]));
+    }
+    // Hub, five bolts and the small roundel on the cap
+    lathe([p(.0001, .088), p(.036, .088), p(.041, .084), p(.05, .07), p(.056, .05)], mats.gun);
+    for (let i = 0; i < 5; i++) spin.add(new T.Mesh(new T.CylinderGeometry(.0075, .0075, .03, 6).rotateX(Math.PI / 2).translate(Math.cos(i * 1.2566 + .942) * .062, Math.sin(i * 1.2566 + .942) * .062, .062), mats.steel));
+    spin.add(new T.Mesh(new T.CircleGeometry(.033, 32).translate(0, 0, .0888), mats.badge));
+    return spin;
+  }
+
+  // What the lamps add around a car: light on the road, flares at (x, y, ±z) and the shadow underneath.
+  function headlights(car, x, y, z) {
+    // Headlamp light: a pool on the road, and a soft flare in front of each lamp
+    const soft = (frag, color) => new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { uColor: { value: new T.Color(color) }, uOn: { value: 1 } },
+      vertexShader: 'varying vec2 vP; void main(){ vP = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'uniform vec3 uColor; uniform float uOn; varying vec2 vP; void main(){ ' + frag + ' }' });
+    const flare = (color) => { const m = soft('float d = length(vP - .5) * 2.; float a = pow(max(0., 1. - d), 3.) * .34 + exp(-d * 16.) * .5; gl_FragColor = vec4(uColor, a * (1. - smoothstep(.8, 1., d)) * vK * uOn);', color); m.fragmentShader = 'varying float vK; ' + m.fragmentShader;
+      m.vertexShader = 'uniform float uOn; varying vec2 vP; varying float vK; void main(){ vP = uv; vec4 c = modelViewMatrix * vec4(0., 0., 0., 1.); vec3 f = normalize((modelViewMatrix * vec4(1., 0., 0., 0.)).xyz); float k = smoothstep(.05, .85, dot(f, normalize(-c.xyz))); vK = k; c.xy += position.xy * (.35 + k * .9); gl_Position = projectionMatrix * c; }'; return m; };
+    car.lights = new T.Group(); car.add(car.lights);
+    const pool = soft(`vec2 q = vec2(vP.x, (vP.y - .5)); float a = 0.;
+      for (int i = 0; i < 2; i++) { float c = (i == 0 ? -1. : 1.) * (.085 + q.x * .05), w = .05 + q.x * .24; a += exp(-pow((q.y - c) / w, 2.) * 2.2); }
+      gl_FragColor = vec4(uColor, a * smoothstep(0., .05, q.x) * pow(1. - q.x, 1.7) * .62 * uOn);`, '#dfe8ff');
+    car.lights.add(new T.Mesh(new T.PlaneGeometry(15, 9).rotateX(-Math.PI / 2).translate(11, .07, 0), pool));
+    const red = soft('float d = length((vP - .5) * vec2(2., 2.)); gl_FragColor = vec4(uColor, pow(max(0., 1. - d), 2.) * .55 * uOn);', '#ff1a1a');
+    car.lights.add(new T.Mesh(new T.PlaneGeometry(4.4, 5).rotateX(-Math.PI / 2).translate(-4.6, .065, 0), red));
+    const white = flare('#dce6ff'); white.depthTest = false;
+    for (const s of [-1, 1]) { const f = new T.Mesh(new T.PlaneGeometry(3.4, 3.4), white); f.position.set(x, y, s * z); f.renderOrder = 5; car.lights.add(f); }
+    car.glare = [pool, red, white];
+    // A soft contact shadow pins it to the road
+    const under = new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uOn: { value: 1 } }, vertexShader: 'varying vec2 vP; void main(){ vP = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: 'varying vec2 vP; void main(){ vec2 q = abs(vP - .5) * 2.; float a = (1. - smoothstep(.55, 1., q.x)) * (1. - smoothstep(.45, 1., q.y)); gl_FragColor = vec4(0., 0., .01, a * .8); }' });
+    car.shade = new T.Mesh(new T.PlaneGeometry(8.6, 4).rotateX(-Math.PI / 2).translate(0, .05, 0), under); car.add(car.shade);
+  }
+
+  let shapes;
+  // Reflections, kept for each canvas and theme so that changing the colours is quick.
+  const skies = new WeakMap();
+
+  window.CAR = {
+    curve,
+    parts: { SCALE, TYRE, skin, material, wheel, headlights }, // also used by js/car911.js
+    // The shapes are the same for every car, so they are only worked out once.
+    shapes: () => shapes = shapes || { body: skin(bodySection, TAIL, NOSE, 120, 48, true), cabin: skin(cabinSection, -2.05, 1.12, 84, 36, false) },
+    /* `u` holds uDir and uCut, the plane that divides solid from blueprint. `env` is what the paint reflects.
+       With `boot` the lid is a part of its own: car.open(0 to 1) lifts it, and car.shine(where, how bright, time) makes the badge on it sparkle. */
+    build(u, theme, env, lineMat, boot) {
+      const car = new T.Group(), shell = new T.Group(); car.add(shell); shell.scale.setScalar(SCALE);
+      const all = { envMap: env, envMapIntensity: 1.25 }, night = { value: 1 }, make = (o, marks, part = 0) => material({ ...all, ...o }, u, marks, marks && { uLamp: { value: new T.Color('#eaf1ff') }, uNight: night, uPart: { value: part } });
+      const paint = { color: theme.car || theme.accent, metalness: .6, roughness: .33, clearcoat: 1, clearcoatRoughness: .025 };
+      const mats = {
+        rubber: make({ color: 0x0c0c0e, roughness: .86 }), alloy: make({ color: 0xdfe2ea, metalness: .95, roughness: .24 }), gun: make({ color: 0x23242b, metalness: .8, roughness: .34 }),
+        dark: make({ color: 0x08080a, roughness: .55, side: T.DoubleSide }), steel: make({ color: 0x9a9ca4, metalness: 1, roughness: .34 }), gloss: make({ color: 0x07070a, roughness: .2, clearcoat: 1 }),
+        caliper: make({ color: theme.caliper || '#1f63ff', roughness: .35, clearcoat: 1 }), paint: make(paint), pipe: make({ color: 0x8d9099, metalness: 1, roughness: .22, side: T.DoubleSide }), badge: make({ map: roundel(), roughness: .16, clearcoat: 1, clearcoatRoughness: .02, envMapIntensity: 1.7 })
+      };
+      const { body, cabin } = CAR.shapes();
+      const add = (g, m, into = shell) => { const o = new T.Mesh(g, m); into.add(o); return o; };
+      const coats = [mats.paint, make(paint, markings.body, boot ? 1 : 0), make(paint, markings.cabin)]; add(body.g, coats[1]); add(cabin.g, coats[2]);
+      // Whatever is fixed to the lid goes in `lid`, which keeps the car's own measurements but turns about the hinge.
+      let lid = shell, pivot;
+      if (boot) {
+        pivot = new T.Group(); pivot.position.set(HINGE[0], HINGE[1], 0); shell.add(pivot); lid = new T.Group(); lid.position.set(-HINGE[0], -HINGE[1], 0); pivot.add(lid);
+        coats.push(make({ ...paint, side: T.DoubleSide }, markings.body, 2)); add(body.g, coats[3], lid);
+      }
+
+      // Lay something flat on the bodywork, wherever the ray from `from` along `way` meets it.
+      const target = new T.Mesh(body.g, new T.MeshBasicMaterial({ side: T.DoubleSide })), ray = new T.Raycaster();
+      const stick = (g, m, from, way, lift = .004, into = shell) => {
+        ray.set(new T.Vector3(...from), new T.Vector3(...way)); const hit = ray.intersectObject(target)[0]; if (!hit) return;
+        const n = hit.face.normal.clone(); if (n.dot(ray.ray.direction) > 0) n.negate(); n.z = 0; n.normalize();
+        const right = new T.Vector3(0, 1, 0).cross(n).normalize(), o = add(g, m, into); o.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(right, n.clone().cross(right), n));
+        o.position.copy(hit.point).addScaledVector(n, lift); return o;
+      };
+      stick(new T.CircleGeometry(.04, 36), mats.badge, [2.265, 2, 0], [0, -1, 0]);
+      // The badge on the boot is domed, with a polished rim
+      const R = .054, dome = new T.CircleGeometry(R, 64, 0, Math.PI * 2), curved = new T.SphereGeometry(R * 1.9, 48, 16, 0, Math.PI * 2, 0, Math.asin(1 / 1.9)).rotateX(Math.PI / 2), cp = curved.attributes.position, cu = curved.attributes.uv; dome.dispose();
+      curved.translate(0, 0, -R * 1.9 * Math.cos(Math.asin(1 / 1.9))); for (let i = 0; i < cp.count; i++) cu.setXY(i, cp.getX(i) / R / 2 + .5, cp.getY(i) / R / 2 + .5);
+      const badge = stick(curved, mats.badge, [-4, .846, 0], [1, 0, 0], .004, lid);
+      add(new T.TorusGeometry(R, .0042, 14, 72), mats.alloy, badge).position.z = .001;
+      const tag = document.createElement('canvas'); tag.width = 256; tag.height = 60;
+      const c = tag.getContext('2d'); c.fillStyle = '#e9ecf5'; c.fillRect(0, 0, 256, 60); c.fillStyle = '#10101c'; c.font = '800 46px Archivo, Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('DEV 001', 128, 33);
+      const plate = new T.CanvasTexture(tag); plate.colorSpace = T.SRGBColorSpace;
+      const plateMat = make({ map: plate, roughness: .5 });
+      stick(new T.PlaneGeometry(.46, .108), plateMat, [-4, .7, 0], [1, 0, 0], .012, lid); stick(new T.PlaneGeometry(.4, .085), plateMat, [4, .392, 0], [-1, 0, 0], .02);
+
+      // Wheel wells and floor, so nothing shows through the arches
+      for (const x of AXLES) for (const s of [-1, 1]) {
+        add(new T.CylinderGeometry(ARCH + .004, ARCH + .004, .42, 44, 1, true, Math.PI * .5 - .25, Math.PI + .5).rotateX(Math.PI / 2).rotateZ(Math.PI / 2).translate(x, TYRE, s * .68), mats.dark);
+        add(new T.CircleGeometry(ARCH + .02, 32).translate(x, TYRE, s * .48), mats.dark);
+      }
+      add(new T.BoxGeometry(2.02, .05, 1.5).translate(.07, .19, 0), mats.dark); add(new T.BoxGeometry(.9, .06, .94).translate(1.7, .19, 0), mats.dark); add(new T.BoxGeometry(.95, .06, .94).translate(-1.7, .23, 0), mats.dark);
+
+      // Door mirrors on double arms
+      for (const s of [-1, 1]) {
+        add(new T.SphereGeometry(1, 28, 18).scale(.072, .046, .108).translate(.69, 1.005, s * .925), mats.paint);
+        add(new T.SphereGeometry(1, 24, 14).scale(.074, .03, .104).translate(.688, .984, s * .925), mats.gloss);
+        for (const dy of [0, .035]) add(new T.BoxGeometry(.045, .011, .16).rotateX(s * -.3).translate(.71, .935 + dy, s * .83), mats.gloss);
+      }
+      // Front lip, side blades, boot spoiler, roof fin and four exhausts
+      add(new T.BoxGeometry(.34, .014, 1.26).translate(2.1, .142, 0), mats.gloss);
+      for (const s of [-1, 1]) {
+        add(new T.BoxGeometry(1.95, .022, .08).translate(.07, .148, s * .875), mats.gloss);
+        add(new T.BoxGeometry(.2, .09, .012).translate(2.06, .185, s * .64), mats.gloss);
+        for (const q of [.4, .525]) {
+          add(new T.CylinderGeometry(.052, .052, .16, 28, 1, true).rotateZ(Math.PI / 2).translate(-2.42, .285, s * q), mats.pipe);
+          add(new T.TorusGeometry(.05, .006, 10, 32).rotateY(Math.PI / 2).translate(-2.5, .285, s * q), mats.alloy); add(new T.CircleGeometry(.05, 24).rotateY(-Math.PI / 2).translate(-2.4, .285, s * q), mats.dark);
+        }
+      }
+      for (let i = -2; i <= 2; i++) add(new T.BoxGeometry(.24, .1, .012).translate(-2.36, .25, i * .12), mats.gloss);
+      const lip = []; for (let i = 0; i <= 16; i++) { const z = (i / 8 - 1) * .68; const x = -2.385 + z * z * .2; ray.set(new T.Vector3(x, 2, z), new T.Vector3(0, -1, 0)); const hit = ray.intersectObject(target)[0]; if (hit) lip.push(new T.Vector3(x, hit.point.y + .008, z)); }
+      add(new T.TubeGeometry(new T.CatmullRomCurve3(lip), 40, .013, 8), mats.gloss, lid);
+      const fin = new T.Shape(); fin.moveTo(-.09, 0); fin.lineTo(.08, 0); fin.lineTo(-.055, .058); fin.lineTo(-.085, .05); fin.closePath();
+      add(new T.ExtrudeGeometry(fin, { depth: .012, bevelEnabled: true, bevelSize: .006, bevelThickness: .008, bevelSegments: 2 }).translate(-.98, roof(-.98) - .008, -.006), mats.paint);
+
+      const wheels = [];
+      for (const x of AXLES) for (const s of [-1, 1]) {
+        const hub = new T.Group(); hub.position.set(x, TYRE, s * .8); if (s < 0) hub.rotation.y = Math.PI;
+        const w = wheel(mats); w.userData.way = s; hub.add(w);
+        add(new T.TorusGeometry(.172, .034, 10, 18, 1.05).rotateZ(x > 0 ? 2.6 : -.55).scale(1, 1, 1.25), mats.caliper, hub).position.z = .014;
+        shell.add(hub); wheels.push(w); if (x > 0) (car.steering = car.steering || []).push(hub);
+      }
+
+      // Contours for the blueprint view
+      if (lineMat) {
+        const ring = []; for (const x of AXLES) for (const z of [-.93, .93]) for (const r of [TYRE, .27, .05]) for (let i = 0; i < 28; i++) for (const k of [i, i + 1]) ring.push(x + Math.cos(k * Math.PI / 14) * r, TYRE + Math.sin(k * Math.PI / 14) * r, z);
+        const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array([...body.line, ...cabin.line, ...ring]), 3));
+        car.lines = new T.LineSegments(g, lineMat); shell.add(car.lines);
+      }
+
+      headlights(car, 3.35, .96, .98);
+
+      shell.traverse(o => { if (o.isMesh) o.castShadow = true; });
+      if (boot) {
+        // Inside: a carpeted tub, a strip of light down each side and one under the lid, and struts that hold it up
+        const tub = new T.Group(), lamp = new T.MeshBasicMaterial({ color: '#ffe3ba' }); shell.add(tub); tub.visible = false;
+        add(new T.BoxGeometry(.78, .4, 1.3).translate(-1.99, .74, 0), make({ color: 0x23232c, roughness: .95, envMapIntensity: .3, side: T.BackSide }), tub);
+        add(new T.BoxGeometry(.05, .07, 1.34).translate(-1.965, .945, 0), mats.gloss, tub); add(new T.BoxGeometry(.05, .022, 1.2).translate(-2.4, .578, 0), mats.steel, tub);
+        for (const s of [-1, 1]) add(new T.BoxGeometry(.6, .012, .01).translate(-2.02, .86, s * .64), lamp, tub);
+        add(new T.BoxGeometry(.012, .012, .9).translate(-1.64, .87, 0), lamp, tub);
+        add(new T.BoxGeometry(.3, .02, 1.16).translate(-2.15, .955, 0), mats.dark, lid); const strip = add(new T.BoxGeometry(.014, .012, .8).translate(-2.2, .942, 0), lamp, lid);
+        const light = new T.PointLight('#ffd9a0', 0, 7, 1.6); light.position.set(-2.25, .78, 0); shell.add(light);
+        const struts = [-1, 1].map(s => { const o = add(new T.CylinderGeometry(.009, .009, 1, 10), mats.steel, tub); o.userData.z = s * .6; return o; });
+        const a = new T.Vector3(), b = new T.Vector3(), up = new T.Vector3(0, 1, 0);
+        car.open = k => {
+          const turn = k * 1.4; pivot.rotation.z = -turn; tub.visible = strip.visible = k > .002; light.intensity = 4.5 * Math.min(1, k * 2);
+          const c = Math.cos(turn), s = Math.sin(turn);
+          for (const o of struts) { a.set(-1.8, .8, o.userData.z); b.set(HINGE[0] - .2 * c - .03 * s, HINGE[1] + .2 * s - .03 * c, o.userData.z); o.position.copy(a).add(b).multiplyScalar(.5); b.sub(a); o.scale.y = b.length(); o.quaternion.setFromUnitVectors(up, b.normalize()); }
+        };
+        // Light that runs across the badge, and a star where it catches the rim
+        const spark = frag => new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { uG: { value: 0 }, uK: { value: 0 } },
+          vertexShader: 'varying vec2 vP; void main(){ vP = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'uniform float uG, uK; varying vec2 vP; void main(){ float a; ' + frag + ' gl_FragColor = vec4(vec3(1., .98, .94), min(a * uK, 1.)); }' });
+        const sweep = spark('float d = (vP.x + vP.y * .6) - mix(-1.9, 1.9, uG); a = (exp(-d * d * 26.) * .85 + exp(-pow((d + .34) / .06, 2.)) * .4) * (1. - smoothstep(.96, 1., length(vP)));');
+        const star = spark('vec2 q = abs(vP); float r = length(vP), f = pow(max(0., 1. - r), 2.); a = (exp(-q.y * 70.) + exp(-q.x * 70.) + (exp(-abs(q.x - q.y) * 60.)) * .35 * step(r, .5)) * f + exp(-r * 13.) * 1.1; a *= 1. - smoothstep(.8, 1., r);');
+        add(new T.CircleGeometry(R, 48), sweep, badge).position.z = .034;
+        const stars = [[-.7, .7, .34, 0], [.82, -.5, .2, .35]].map(([x, y, size, late]) => { const m = star.clone(), o = add(new T.PlaneGeometry(size, size), m, badge); o.position.set(x * R, y * R, .045); o.userData.late = late; return o; });
+        car.shine = (g, k, time) => {
+          sweep.uniforms.uG.value = g; sweep.uniforms.uK.value = k; badge.children[1].visible = k > 0;
+          for (const o of stars) { const p = Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (g - .15 - o.userData.late) / .5)))); o.visible = k * p > .004; o.material.uniforms.uK.value = k * p; o.scale.setScalar(.35 + .65 * p); o.rotation.z = time * .35; }
+        };
+        car.open(0); car.shine(0, 0, 0);
+      }
+      car.shell = shell;
+      car.recolour = theme => { night.value = theme.dark ? 1 : 0.8; car.brightness(theme.dark ? 1 : 0.6); mats.caliper.color.set(theme.caliper || '#1f63ff'); for (const m of coats) m.color.set(theme.car || theme.accent); };
+      // Move forward by `d`: turns the wheels by the matching amount.
+      car.roll = d => { for (const w of wheels) w.rotation.z -= w.userData.way * d / (TYRE * SCALE); };
+      car.steer = a => { for (const h of car.steering) h.rotation.y = (h.position.z < 0 ? Math.PI : 0) + a; };
+      car.brightness = v => { for (const m of car.glare) m.uniforms.uOn.value = v; };
+      car.recolour(theme); return car;
+    },
+
+    /* What shiny things reflect: a dark sky with long soft lights, like a car under street lamps. */
+    // The car always reflects the dark studio: the contrast is what makes the paint look deep and wet, by day too.
+    studio: renderer => CAR.surroundings(renderer, THEMES.indigo),
+    has: (renderer, theme) => !!skies.get(renderer)?.made.has(theme),
+    surroundings(renderer, theme) {
+      const { maker, made } = reflector(renderer); if (made.has(theme)) return made.get(theme);
+      const s = room(theme), t = maker.fromScene(s, .012).texture; made.set(theme, t); clear(s);
+      return t;
+    },
+    /* Lets the browser compile what `surroundings` needs in the background, so that making the first one doesn't stall.
+       It goes through the steps of PMREMGenerator (three.js 0.187) without drawing. */
+    async warm(renderer, theme) {
+      const { maker } = reflector(renderer), s = room(theme), draw = maker._renderCube;
+      try {
+        maker._setSize(256); const to = maker._allocateTarget(), from = maker._getSourceTarget(true), seen = new Set();
+        renderer.setRenderTarget(from); renderer.compile(s, maker._cubeCamera.children[0]);
+        maker._renderCube = (target, level, m) => { if (seen.has(m)) return; seen.add(m); renderer.setRenderTarget(to); maker._compileMaterial(m); };
+        maker._blur(to, .012); maker._applyPMREM(to); renderer.setRenderTarget(null); to.dispose();
+        const end = performance.now() + 8000;
+        while (performance.now() < end && !renderer.info.programs.every(p => p.isReady())) await new Promise(r => setTimeout(r, 15));
+      } catch (e) { console.warn('Reflections could not be prepared early.', e); } finally { maker._renderCube = draw; renderer.setRenderTarget(null); }
+    }
+  };
+
+  const reflector = renderer => { if (!skies.has(renderer)) skies.set(renderer, { maker: new T.PMREMGenerator(renderer), made: new Map() }); return skies.get(renderer); };
+  const clear = s => s.traverse(o => { o.geometry?.dispose(); });
+  function room(theme) {
+      const s = new T.Scene(), dark = theme.dark, R = theme.reflect || {};
+      const box = (w, h, d, color, k, x, y, z) => { const o = new T.Mesh(new T.BoxGeometry(w, h, d), new T.MeshBasicMaterial({ color: new T.Color(color).multiplyScalar(k) })); o.position.set(x, y, z); o.lookAt(0, 0, 0); s.add(o); };
+      s.add(new T.Mesh(new T.SphereGeometry(60, 24, 16), new T.ShaderMaterial({ side: T.BackSide, uniforms: { a: { value: new T.Color(R.sky || (dark ? '#0c0b2c' : '#cfe0ef')) }, b: { value: new T.Color(R.horizon || (dark ? '#4c46c8' : '#ffffff')) }, c: { value: new T.Color(R.ground || (dark ? '#050510' : '#8d8a80')) } },
+        vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+        fragmentShader: 'uniform vec3 a, b, c; varying vec3 p; void main(){ float h = normalize(p).y; gl_FragColor = vec4(h > 0. ? mix(b, a, pow(min(1., h * 2.4), .55)) : mix(b * .35, c, min(1., -h * 5.)), 1.); }' })));
+      const key = dark ? 1 : .7;
+      box(34, 3.2, .2, '#f4f6ff', 9 * key, 0, 22, 14); box(34, 1.6, .2, '#cfd3ff', 6 * key, 0, 24, -12); box(5, 9, .2, '#ffffff', 5 * key, 30, 12, 10); box(4, 8, .2, '#8d88ff', 6 * key, -30, 10, 12);
+      for (let i = 0; i < 9; i++) box(2.2, 1.2 + (i * 7 % 5), .2, i % 3 ? '#ffc583' : '#b9c2ff', 2.6 * key, -32 + i * 8, 3.2, 26 + (i % 2) * 3);
+      return s;
+  }
+})();
