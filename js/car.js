@@ -413,7 +413,9 @@
     shapes: (fine = SCENE.kit.load.touch ? .74 : 1) => shapes = shapes || { body: skin(bodySection, TAIL, NOSE, Math.round(120 * fine), 2 * Math.round(24 * fine), true), cabin: skin(cabinSection, -2.05, 1.12, Math.round(84 * fine), 2 * Math.round(18 * fine), false) },
     /* `u` holds uDir and uCut, the plane that divides solid from blueprint. `env` is what the paint reflects.
        With `boot` the lid is a part of its own: car.open(0 to 1) lifts it, and car.shine(where, how bright, time) makes the badge on it sparkle. */
-    build(u, theme, env, lineMat, boot) {
+    build(...all) { const steps = this.raise(...all); let s; do s = steps.next(); while (!s.done); return s.value; },
+    // The same in steps, with a pause at each `yield`, for when the page is in use
+    *raise(u, theme, env, lineMat, boot) {
       const car = new T.Group(), shell = new T.Group(); car.add(shell); shell.scale.setScalar(SCALE);
       const all = { envMap: env, envMapIntensity: 1.25 }, night = { value: 1 }, make = (o, marks, part = 0) => material({ ...all, ...o }, u, marks, marks && { uLamp: { value: new T.Color('#eaf1ff') }, uNight: night, uPart: { value: part } });
       const paint = { color: theme.car || theme.accent, metalness: .6, roughness: .33, clearcoat: 1, clearcoatRoughness: .025 };
@@ -449,6 +451,7 @@
       add(new T.TorusGeometry(R, .0042, 14, 72), mats.alloy, badge).position.z = .001;
       const tag = document.createElement('canvas'); tag.width = 256; tag.height = 60;
       const c = tag.getContext('2d'); c.fillStyle = '#e9ecf5'; c.fillRect(0, 0, 256, 60); c.fillStyle = '#10101c'; c.font = '800 46px Archivo, Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('DEV 001', 128, 33);
+      yield;
       // How far forward the nose is at (y, z). The grille asks hundreds of times, so its triangles are sorted by height first; sending rays at the whole body took two seconds.
       const spots = body.g.attributes.position, order = body.g.index, rows = new Map(), row = y => Math.floor(y * 100);
       for (let i = 0; i < order.count; i += 3) {
@@ -465,7 +468,7 @@
         return best < 0 ? 2.3 : best;
       };
       mats.chrome = make({ color: 0xe9ecf4, metalness: 1, roughness: .09, envMapIntensity: 1.6 }); mats.vane = make({ color: 0x2a2c34, metalness: .7, roughness: .3, side: T.DoubleSide });
-      const halo = new T.MeshBasicMaterial({ color: '#dfe9ff' }); kidneys(mats, add, face, halo);
+      const halo = new T.MeshBasicMaterial({ color: '#dfe9ff' }); yield; kidneys(mats, add, face, halo); yield;
       const plate = new T.CanvasTexture(tag); plate.colorSpace = T.SRGBColorSpace;
       const plateMat = make({ map: plate, roughness: .5 });
       stick(new T.PlaneGeometry(.46, .108), plateMat, [-4, .7, 0], [1, 0, 0], .012, lid); stick(new T.PlaneGeometry(.4, .085), plateMat, [4, .392, 0], [-1, 0, 0], .02);
@@ -509,6 +512,7 @@
         shell.add(hub); wheels.push(w); if (x > 0) (car.steering = car.steering || []).push(hub);
       }
 
+      yield;
       // Contours for the blueprint view
       if (lineMat) {
         const ring = []; for (const x of AXLES) for (const z of [-.93, .93]) for (const r of [TYRE, .27, .05]) for (let i = 0; i < 28; i++) for (const k of [i, i + 1]) ring.push(x + Math.cos(k * Math.PI / 14) * r, TYRE + Math.sin(k * Math.PI / 14) * r, z);
@@ -516,7 +520,7 @@
         car.lines = new T.LineSegments(g, lineMat); shell.add(car.lines);
       }
 
-      headlights(car, 3.35, .96, .98);
+      headlights(car, 3.35, .96, .98); yield;
 
       shell.traverse(o => { if (o.isMesh && !wheels.includes(o.parent)) o.castShadow = o.material !== halo; }); weld(shell); if (boot) weld(lid);
       if (boot) {

@@ -254,7 +254,9 @@
 
     /* `make` gives a material that is cut like the rest of the car. Returns the group with everything that stays put;
        the parts for the driver's door go into `door`. The layout follows the cabin of a 911 Turbo S. */
-    build(make, mats, door, crest, open) {
+    build(...all) { const steps = this.raise(...all); let s; do s = steps.next(); while (!s.done); return s.value; },
+    // The same in steps, with a pause at each `yield`, for when the page is in use
+    *raise(make, mats, door, crest, open) {
       trim(open);
       const room = new T.Group(), name = PORTFOLIO.name;
       // Pieces that share a material and never move apart become one mesh. A bin is the group they are collected for.
@@ -290,9 +292,11 @@
       for (const z of [-SIDE, SIDE]) { add(slab(.62, .42, .02, .05, .006).rotateX(-Math.PI / 2).translate(.4, .252, z), carpet); tube([[.1, .263, z - .2], [.7, .263, z - .2], [.7, .263, z + .2], [.1, .263, z + .2]], .004, hide, room, 60, true); add(slab(.09, .34, .44, .05, .03).rotateZ(.2).translate(-.755, .62, z), hide); }
       for (const [z, w, h] of [[.28, .05, .1], [.375, .08, .07], [.475, .045, .15]]) { add(slab(w, h, .012, .012, .004).rotateY(-Math.PI / 2).rotateZ(-.55).translate(.69, .37, z), mats.alloy); for (let i = -1; i <= 1; i++) add(new T.BoxGeometry(.006, .006, w * .8).translate(.681 - i * h * .16, .37 + i * h * .25, z), mats.rubber); }
 
+      yield;
       // Sports seats, each in one piece from the hips to the headrest
       const wide = open ? [[.205], [.238], [.246], [.242], [.246], [.254], [.232], [.158], [.122]] : [[.195], [.228], [.24], [.243], [.238], [.215], [.165], [.128], [.112]], deep = open ? 1.35 : 1, rest = open ? -.395 : -.43, lean = t => open ? .12 + .06 * t : .2 + .1 * t, /* the open car's stand more upright, clear of the cover behind them */ seats = {}, across = u => Math.sin((u - .5) * Math.PI);
       for (const z of [-SIDE, SIDE]) {
+        yield;
         const seat = seats[z] = new T.Group(); room.add(seat);
         const cap = k => Math.sqrt(Math.max(0, 1 - Math.pow(clamp(k), 2)));
         const back = (s, t, front) => { // s from -1 to 1 across, t up
@@ -331,6 +335,7 @@
         add(slab(.03, .09, .03, .008, .005).rotateZ(.3).translate(-.36, .5, z - o * .262), mats.gloss, seat); add(new T.BoxGeometry(.022, .006, .022).rotateZ(.3).translate(-.374, .545, z - o * .262), mark, seat);
       }
 
+      yield;
       /* Dashboard. One pad runs from door to door and rises into a hood over the dials and the screen (`hood` is 1 there).
          Below it: the dark panel with the screens, a satin panel for the passenger, carbon, a line of light and the leather lower half. */
       const hood = z => smooth(-.33, -.21, z) * (1 - smooth(.53, .63, z)), Z = v => -.7 + v * 1.4;
@@ -346,6 +351,7 @@
       for (const y of [.678, .6]) { const x = y > .65 ? .525 : .531; tube([[x, y, -.68], [x - .0085, y, -.34], [x - .012, y, 0], [x - .0085, y, .34], [x, y, .68]], .0015, stitch, room, 60); }
       add(loft(30, 1, (u, v) => [.506 + .02 * Math.abs(u - .5), lerp(.6, .692, v), lerp(-.68, .68, u)]), wash);
       add(slab(.006, .066, .334, .003, .002).translate(.5145, .635, -.43), hide); add(slab(.012, .014, .09, .005, .003).translate(.505, .655, -.43), mats.alloy);
+      yield;
       // Metal switches and vents
       add(slab(.02, .026, .2, .006, .004).translate(.508, .678, -.03), mats.gloss); for (let i = 0; i < 5; i++) add(slab(.03, .011, .026, .004, .003).rotateZ(.25).translate(.496, .678, -.1 + i * .035), mats.alloy);
       const vent = (y, z, w, h, n, x) => { add(slab(.026, h, w, .012, .005).translate(x, y, z), mats.gloss); for (let i = 0; i < n; i++) add(slab(.022, .004, w - .02, .002, .001).rotateZ(.2).translate(x - .011, y + (i - (n - 1) / 2) * h / (n + .6), z), mats.alloy); add(slab(.026, h * .34, .008, .003, .002).translate(x - .014, y, z), mats.alloy); };
@@ -389,6 +395,7 @@
       const screen = new Screen(PORTFOLIO.projects, PORTFOLIO.projectsTitle, name), dials = new Dials();
       screen.place = glass(WIDE, HIGH, screen.map, this.SPOT, TILT, .012); glass(.3, .117, dials.map, [.505, .885, SIDE], .2, .012);
 
+      yield;
       // Doors: one that stays, and the driver's
       for (const s of [-1, 1]) {
         const into = s > 0 ? door : room, lean = z => z * s;
@@ -416,7 +423,7 @@
       const mirror = new T.Mesh(CAR911.looking(.232, .062, 6), looking); mirror.position.x = -.0078; head.add(mirror);
       if (!open) { add(slab(.1, .012, .07, .01, .003).translate(.16, 1.272, 0), mats.gloss); add(new T.BoxGeometry(.06, .002, .04).translate(.16, 1.265, 0), line); }
 
-      pack();
+      yield; pack(); yield;
       // Getting in: the wheel swings down and the seat slides forward to meet the driver. k from 0 to 1.
       const settle = k => { column.rotation.x = -.38 - .3 * (1 - k); column.position.y = .835 + .035 * (1 - k); seats[SIDE].position.x = open ? 0 : -.09 * (1 - k); };
       const white = new T.Color('#ffffff'), ambience = (sweep, time, colour, bright) => { U.uSweep.value = sweep; U.uTime.value = time; U.uColor.value.set(colour).lerp(white, .12); U.uBright.value = bright; };

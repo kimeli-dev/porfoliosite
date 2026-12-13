@@ -84,7 +84,7 @@
     else logo.textContent = t.replace(/[^A-Za-z0-9]/g, '').slice(0, 2);
     const row = el('li', { className: ps.length > 1 ? 'wide' : '' }, logo, el('strong', {}, t), el('div', { className: 'used' }, ...ps.map(p => el('a', { href: '#' + p.id }, p.name))));
     row.style.setProperty('--i', i); row.style.setProperty('--c', colour);
-    row.addEventListener('pointermove', e => { const r = row.getBoundingClientRect(); row.style.setProperty('--mx', (e.clientX - r.left).toFixed(0) + 'px'); row.style.setProperty('--my', (e.clientY - r.top).toFixed(0) + 'px'); });
+    row.addEventListener('pointermove', e => { if (e.pointerType === 'touch') return; const r = row.getBoundingClientRect(); row.style.setProperty('--mx', (e.clientX - r.left).toFixed(0) + 'px'); row.style.setProperty('--my', (e.clientY - r.top).toFixed(0) + 'px'); });
     // The same tool as a slab in the turning stack, with its name on all four sides: the more projects use it, the wider the slab.
     const slab = el('div', { className: 'slab' }, ...['lid', 'face', 'face back', 'flank', 'flank far'].map(c => el('i', { className: c }, c === 'lid' ? '' : t)));
     slab.style.setProperty('--i', i); slab.style.setProperty('--size', .74 + .26 * ps.length / ranked[0][1].length); slab.style.setProperty('--c', colour);

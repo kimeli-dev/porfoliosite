@@ -415,7 +415,7 @@
       const kerb = compile([4.36, 10.44].map(z => ({ g: new T.BoxGeometry(240, 0.14, 0.26).translate(0, 0.07, z), c: 'stone' })), pal);
       const kerbs = new T.Mesh(solidOf(kerb), solid.material); kerbs.receiveShadow = true; this.scene.add(kerbs);
 
-      this.cars = []; this.use(this.garage(Street.first));
+      this.cars = []; const steps = this.garage(Street.first); let s; do s = steps.next(); while (!s.done); this.use(s.value);
       // Lamp light, and a few real lights so the car and the shopfronts pick it up as it passes. By day they are there but off.
       this.glow = [halos(lamps, this.u, theme.warm || '#ffffff', 3.2), pools(lamps, this.u, theme.warm || '#ffffff', 3.4)]; this.scene.add(...this.glow);
       this.wake = 1;
@@ -439,19 +439,21 @@
       this.car.spare = true; this.resize(); prepare(this, [this.car.inside.room, this.sparks]);
     }
 
-    // Builds one of the cars, out of sight.
-    garage(i) {
-      const car = this.cars[i] = CAR911.build(this.u, this.theme, CAR.studio(this.renderer), this.lines.material, true, i === 1);
+    // Builds one of the cars, out of sight and in steps.
+    *garage(i) {
+      const car = yield* CAR911.raise(this.u, this.theme, CAR.studio(this.renderer), this.lines.material, true, i === 1);
+      yield; car.recolour(this.theme); this.cars[i] = car;
       car.views = car.mirrors.map(m => new RearView(m, this.u, this.theme)); car.position.set(-200, 0, LANE); car.visible = false; this.scene.add(car);
       car.inside.screen.draw(this.theme, 0, 0); car.inside.dials.draw(this.theme, 0); return car;
     }
     use(car) { if (this.car) this.car.visible = false; this.car = car; car.visible = true; this.views = car.views; if (this.w) this.course(); }
     // The second car follows when there is time, in steps. All of it is drawn once before anyone sees it, so that it doesn't stop the picture later.
     get alone() { return this.ready && !this.coming; }
-    async second() {
+    // `quiet` gives a promise for the next moment at which nobody is touching or scrolling.
+    async second(quiet) {
       this.coming = true; const i = 1 - Street.first, pause = ms => new Promise(r => setTimeout(r, ms));
-      CAR911.shapes(i === 1); await pause(60);
-      const car = this.garage(i), { renderer, scene, camera } = this; nearFirst({ car, flat: [] }); renderer.compile(car, camera, scene);
+      await quiet(); CAR911.shapes(i === 1); const steps = this.garage(i); let s; do { await quiet(); s = steps.next(); } while (!s.done);
+      await quiet(); const car = s.value, { renderer, scene, camera } = this; nearFirst({ car, flat: [] }); renderer.compile(car, camera, scene);
       do await pause(60); while (!renderer.info.programs.every(p => p.isReady()));
       const list = [], rest = []; car.traverse(o => { if (o.geometry) list.push(o); }); const mine = new Set(list); scene.traverse(o => { if (o.geometry && !mine.has(o)) rest.push([o, o.layers.mask]); });
       const n = load.touch ? 25 : 60;
@@ -460,7 +462,7 @@
         for (const r of rest) r[0].layers.mask = 0; for (const o of list) o.layers.mask = dull.has(o) ? 1 : 0; for (const [o] of part) o.frustumCulled = false;
         car.visible = true; car.enter(true); this.car.visible = false; renderer.shadowMap.autoUpdate = false; renderer.render(scene, camera); renderer.shadowMap.autoUpdate = true;
         car.visible = false; car.enter(false); this.car.visible = was; for (const [o, c] of part) o.frustumCulled = c; for (const [o, m] of rest) o.layers.mask = m; for (const o of list) o.layers.mask = 1;
-        await pause(30);
+        await quiet();
       }
       car.spare = true; this.beat = -1;
     }

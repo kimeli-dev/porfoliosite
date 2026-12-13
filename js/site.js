@@ -201,7 +201,7 @@
 
       yield; CAR.studio(this.renderer); yield; CAR.shapes(); yield;
       const lineMat = this.lineMat = K.lineMaterial({ ...shared, uCut: { value: 999 } }, K.rgb(theme.line));
-      this.car = CAR.build(city, theme, CAR.studio(this.renderer), lineMat, true); this.car.lines.visible = false; this.car.position.z = ROAD + 1.2; this.scene.add(this.car);
+      this.car = yield* CAR.raise(city, theme, CAR.studio(this.renderer), lineMat, true); this.car.lines.visible = false; this.car.position.z = ROAD + 1.2; this.scene.add(this.car);
       yield; K.nearFirst(this); this.leap = new Leap(this.car, rnd); this.scene.add(this.leap.group);
       yield;
       this.contacts = new Contacts(ways, { from: new T.Vector3(BOOT[0] + 0.42, 0.86, BOOT[1]), wait: new T.Vector3(BOOT[0] - 0.75, 3.15, BOOT[1]), room: this.floors[FLOORS], wall: -D / 2 + 0.475, env: this.env, shared, title: window.PORTFOLIO?.boardTitle || 'Contact', name: window.PORTFOLIO?.name || 'Dev' });

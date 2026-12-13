@@ -238,7 +238,9 @@
     /* The same arguments and the same controls as CAR.build. With `cabin` there is also an inside (js/cockpit.js):
        car.enter(true) shows it, car.door(0 to 1) opens the driver's door and car.inside has the screens.
        `open` makes it the open one. */
-    build(u, theme, env, lineMat, cabin, open = false) {
+    build(...all) { const steps = this.raise(...all); let s; do s = steps.next(); while (!s.done); return s.value; },
+    // The same in steps, with a pause at each `yield`, for when the page is in use
+    *raise(u, theme, env, lineMat, cabin, open = false) {
       const tone = theme => open ? theme.spyder || '#ffc400' : theme.car || theme.accent, calm = theme => open ? '#1d1e26' : theme.caliper || '#1f63ff', name = open ? '918' : '911';
       const car = new T.Group(), shell = new T.Group(); car.add(shell); shell.scale.setScalar(SCALE);
       const night = { value: 1 }, split = { value: open ? 1 : 0 }, make = (o, marks, part = split) => P.material({ envMap: env, envMapIntensity: 1.25, ...o }, u, marks, marks && { uLamp: { value: new T.Color('#eaf1ff') }, uNight: night, uPart: part, uSpy: { value: open ? 1 : 0 } }, own);
@@ -268,6 +270,7 @@
       const plate = new T.CanvasTexture(tag); plate.colorSpace = T.SRGBColorSpace; const plateMat = make({ map: plate, roughness: .5 });
       stick(new T.PlaneGeometry(.46, .108), plateMat, [-4, .575, 0], [1, 0, 0], .012); stick(new T.PlaneGeometry(.38, .08), plateMat, [4, .352, 0], [-1, 0, 0], .02);
 
+      yield;
       // Wheel wells and floor, so nothing shows through the arches
       for (const x of AXLES) for (const s of [-1, 1]) {
         add(new T.CylinderGeometry(ARCH + .004, ARCH + .004, .46, 44, 1, true, Math.PI * .5 - .25, Math.PI + .5).rotateX(Math.PI / 2).rotateZ(Math.PI / 2).translate(x, TYRE, s * .675), mats.well);
@@ -299,6 +302,7 @@
       const lip = []; for (let i = 0; i <= 18; i++) { const z = (i / 9 - 1) * .66, x = -2.1 + z * z * .2, hit = meet([x, 2, z], [0, -1, 0]); if (hit) lip.push(new T.Vector3(x, hit.point.y + .008, z)); }
       add(new T.TubeGeometry(new T.CatmullRomCurve3(lip), 40, .014, 8), mats.paint);
 
+      yield;
       const wheels = [], wheel = P.wheelSet(mats);
       for (const x of AXLES) for (const s of [-1, 1]) {
         const hub = new T.Group(); hub.position.set(x, TYRE, s * (x > 0 ? .768 : .785)); if (s < 0) hub.rotation.y = Math.PI;
@@ -313,7 +317,9 @@
       car.lines = new T.LineSegments(g, lineMat); shell.add(car.lines);
 
       P.headlights(car, 3.05, 1.05, .95);
+      yield;
       if (open) spyder({ add, mats, make, car, shell });
+      yield;
       shell.traverse(o => { if (o.isMesh && !wheels.includes(o.parent)) o.castShadow = !o.userData.clear; }); { const keep = [...car.mirrors.map(m => m.glass), ...(car.far ? [car.far, car.pane] : [])]; P.weld(shell, { keep }); P.weld(door, { keep }); }
       /* Everything that shows once a door of the open car is up: painted edges on the door and round the opening, a rubber seal, the hinge arm,
          a gas strut that draws out as the door rises, and a handle that comes out of its slot first. */
@@ -358,7 +364,7 @@
       if (cabin) {
         const skins = new T.Group(), lining = { color: 0x24252f, roughness: .85, clearcoat: .01, envMapIntensity: .35, side: T.BackSide }, three = { value: 3 }, two = { value: 2 };
         // (the markings need a trace of clearcoat, or their shader does not compile)
-        const inside = car.inside = COCKPIT.build(make, mats, skins, mats.badge, open && name); shell.add(inside.room); door.add(skins);
+        const inside = car.inside = yield* COCKPIT.raise(make, mats, skins, mats.badge, open && name); shell.add(inside.room); door.add(skins);
         add(hull.g, make(lining, body, three), inside.room); if (!open) add(top.g, make(lining, cabinMarks, three), inside.room);
         for (const [g, marks] of open ? [[hull.g, body]] : [[hull.g, body], [top.g, cabinMarks]]) { const m = make(paint, marks, two); coats.push(m); add(g, m, skins); }
         // The frame round the windscreen, seen from inside: up one pillar, along the roof and down the other
@@ -374,6 +380,7 @@
         car.enter = on => { split.value = on || open ? 1 : 0; inside.room.visible = on; skins.visible = on || open; if (open) car.far.visible = !on; };
         // The open car's doors move out a little and swing up in front of the windscreen.
         // They turn about the top front corner, so that the raised door stands clear of the wing and leaves the way in free.
+        yield;
         if (open) raised(); else car.door = k => { hinge.rotation.y = k * 1.12; };
         // A lamp under the door writes the name on the road. `k` is how bright.
         const sign = COCKPIT.beam(PORTFOLIO.name); sign.position.set(-.3, .035, 1.17); shell.add(sign);

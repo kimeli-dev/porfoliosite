@@ -43,6 +43,7 @@
   const labels = $$('.labels button'), articles = $$('article'), stops = $$('.stop'), field = $('.field'), panel = $('.panel');
   const page = $('.projects'), glint = $('.glint'), plot = $('.plot'), contact = $('.contact'), pile = $('.pile'), stack = $('.stack'), ring = $('.ring'), title = $('.title'), float = $('.float'), screens = $$('.screen'), steps = $$('.steps i');
   if (!calm) panel.addEventListener('pointermove', e => {
+    if (e.pointerType === 'touch') return;
     const r = panel.getBoundingClientRect();
     float.style.setProperty('--ry', ((e.clientX - r.left) / r.width - .5) * 22 + 'deg'); float.style.setProperty('--rx', (.5 - (e.clientY - r.top) / r.height) * 16 + 'deg');
   });
@@ -99,12 +100,18 @@
   };
   addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(resize, 60); });
 
-  labels.forEach((b, i) => b.addEventListener('click', () => stops[i].scrollIntoView()));
+  // A phone doesn't scroll through everything on the way to a far section: it goes straight to just before it, and glides in from there.
+  const leapTo = el => {
+    if (!load.touch || calm || !el) return; const y = el.getBoundingClientRect().top + (el === page ? lead : 0), near = innerHeight * .8;
+    if (Math.abs(y) > near * 2) scrollBy({ top: y - Math.sign(y) * near, behavior: 'instant' });
+  };
+  labels.forEach((b, i) => b.addEventListener('click', () => { errand = true; leapTo(stops[i]); stops[i].scrollIntoView(); }));
   // Reaching a project by keyboard brings it up.
   articles.forEach((a, i) => a.addEventListener('focusin', () => { if (swift && (i !== active || dive < 1)) { errand = true; stops[i].scrollIntoView(); } }));
   let near = -1;
   if (!plain) {
     stage.addEventListener('pointermove', e => {
+      if (e.pointerType === 'touch') return;
       const r = stage.getBoundingClientRect();
       near = p < .42 ? scenes.street.pick(e.clientX - r.left, e.clientY - r.top) : -1;
       stage.style.cursor = near >= 0 ? 'pointer' : '';
@@ -112,7 +119,7 @@
     stage.addEventListener('click', e => {
       if (e.target.closest('a, button') || p > .42) return;
       const r = stage.getBoundingClientRect(), i = scenes.street.pick(e.clientX - r.left, e.clientY - r.top);
-      if (i >= 0) stops[i].scrollIntoView();
+      if (i >= 0) { errand = true; leapTo(stops[i]); stops[i].scrollIntoView(); }
     });
   }
 
@@ -146,8 +153,12 @@
   /* Into the car's screen. Once the dashboard is there, the next bit of scrolling sets off the dive, which plays by itself: the first
      project opens on the screen, the page with the projects comes out of it, lying exactly on the glass, and grows until it fills the
      window. Scrolling back plays it the other way round. While it plays, the scroll position is put where the dive will end. */
-  let dive = 0, inside = false, edge = 0, errand = false, fresh = true, hand = -9e9, clock = 0, landed = -9e9; // errand: on the way to somewhere in particular; hand: when the visitor last scrolled
-  $$('a[href^="#"], .labels button').forEach(a => a.addEventListener('click', () => { errand = true; }));
+  let dive = 0, inside = false, edge = 0, errand = false, fresh = true, haste = 1, hand = -9e9, clock = 0, landed = -9e9; // errand: on the way to somewhere in particular; hand: when the visitor last scrolled
+  $$('a[href^="#"], .labels button').forEach(a => a.addEventListener('click', e => {
+    errand = true; if (!a.hash || !load.touch || calm) return;
+    // The button lights up first; drawing the new section, which takes longer, waits for the next picture.
+    e.preventDefault(); const to = $(a.hash); requestAnimationFrame(() => setTimeout(() => { leapTo(to); to.scrollIntoView(); history.pushState(null, '', a.hash); }));
+  }));
   const turn = on => { inside = on; edge = -opening.getBoundingClientRect().top - ride; };
   const moves = ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', ' '];
   // One scroll is enough; the rest of it would run on into the projects. The page is only held while that matters, because
@@ -163,6 +174,13 @@
     if (type === 'keydown') e.preventDefault();
     const by = e.deltaY || 0; if (Math.abs(by) > 4 && by > 0 !== inside) turn(by > 0);
   }, { passive: type !== 'keydown' });
+  // While it plays the page doesn't follow a finger, so the swipe itself counts: the other way turns it round, a second one the same way hurries it.
+  let from0 = 0, begun = 0;
+  addEventListener('touchstart', e => { from0 = e.touches[0].clientY; begun = dive; if (dive >= 1) landed = -9e9; }, { passive: true });
+  addEventListener('touchmove', e => {
+    if (dive <= 0 || dive >= 1 || calm) return; const by = from0 - e.touches[0].clientY; if (Math.abs(by) < 24) return;
+    if (by > 0 !== inside) { turn(by > 0); haste = 1.6; from0 = e.touches[0].clientY; } else if (begun > 0 && begun < 1) haste = 2.6;
+  }, { passive: true });
   const jump = y => scrollTo({ top: ride + opening.offsetTop + y, behavior: 'instant' });
   // Moves the dive on, and returns how far the page is past the dashboard.
   const plunge = (dt, vh) => {
@@ -175,7 +193,8 @@
     // In real seconds, slower in than out. A scroll by hand is held at the first project; a jump to elsewhere hurries the dive along.
     const now = performance.now(), real = dt && Math.min(.1, (now - clock) / 1000), held = !errand && now - hand < 4000, before = dive, goal = inside ? lead : 0; clock = now;
     const over = held && inside ? 0 : inside ? s - lead - pitch * 2 : -s - vh * .1;
-    dive = clamp(dive + (inside ? real / 2.7 : -real / 1.9) * (1 + 10 * Math.max(0, over) / vh)); if (inside && !held && s > vh * 1.3) dive = 1; // the stage is only pinned for 1.4 screens past the dashboard (.opening in style.css)
+    if (dive <= 0 || dive >= 1) haste = 1;
+    dive = clamp(dive + (inside ? real / 2.7 : -real / 1.9) * (errand && load.touch ? 3 : haste) * (1 + 10 * Math.max(0, over) / vh)); if (inside && !held && s > vh * 1.3) dive = 1; // the stage is only pinned for 1.4 screens past the dashboard (.opening in style.css)
     if (dive === 1 && before < 1) landed = now;
     if (held && before !== dive && (inside || dive < .3 && s > 0) && Math.abs(s - goal) > 1) { jump(goal); edge = s = goal; }
     return s;
@@ -284,7 +303,7 @@
     }
 
     const g = plot.getBoundingClientRect();
-    const site = seen(g) && need('site');
+    const site = seen(g) && finale();
     if (site) {
       // The end of the page is the lit sign on the roof. The rest plays by itself, in real seconds however slow the computer is.
       const tick = performance.now(), real = Math.min(.25, (tick - ticked) / 1000); ticked = tick;
@@ -372,10 +391,10 @@
     warming = setTimeout(() => idle(() => {
       if (plain) return;
       const all = Object.values(scenes);
-      if (performance.now() - moved < 400 || turning || driving()) return warmUp();
+      if (busy() || driving()) return warmUp();
       if (scenes.site?.steps) { scenes.site.step(); return warmUp(30); }
       if (all.some(s => s && !s.ready)) return warmUp();
-      if (p < .57 && scenes.street?.alone) { scenes.street.second().then(() => warmUp(60)); return; } // the other car, in time for its turn
+      if (p < .57 && scenes.street?.alone) { scenes.street.second(quiet).then(() => warmUp(60)); return; } // the other car, in time for its turn
       const late = Object.keys(scenes).find(k => !scenes[k] || scenes[k].theme !== THEME);
       if (late === 'site' && !scenes.site) {
         // Its shaders are compiled in the background first, then it is built step by step.
@@ -385,12 +404,28 @@
       if (late) { need(late); return warmUp(); }
       // Play through the closing scene once, a picture at a time. The first time is always the slowest, and this way nobody sees it.
       if (seen(plot.getBoundingClientRect())) trial = []; else if (trial.length && !calm) { scenes.site.update(trial.shift(), 0); return warmUp(40); }
-      if (scenes.street.alone) { scenes.street.second().then(() => warmUp(60)); return; }
+      if (scenes.street.alone) { scenes.street.second(quiet).then(() => warmUp(60)); return; }
       const bare = all.find(s => !CAR.has(s.renderer, otherTheme()));
       if (bare) { CAR.surroundings(bare.renderer, otherTheme()); warmUp(60); }
     }), wait);
   }
-  let moved = 0; addEventListener('scroll', () => { moved = performance.now(); }, { passive: true });
+  // Nothing is prepared while a finger is on the screen or the page moves, so that every touch is answered at once.
+  let moved = 0, fingers = 0; addEventListener('scroll', () => { moved = performance.now(); }, { passive: true });
+  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) addEventListener(type, e => { moved = performance.now(); fingers = e.touches.length; }, { passive: true });
+  const busy = () => fingers > 0 || turning || performance.now() - moved < 400;
+  function quiet() { return new Promise(r => { const look = () => busy() ? setTimeout(look, 120) : idle(() => r()); setTimeout(look, 24); }); }
+  // The closing scene, when someone gets there before it is ready: it is finished step by step, and the page answers in between.
+  let rushing = false;
+  const finale = () => {
+    const s = scenes.site; if (plain || s && !s.steps) return need('site');
+    if (!rushing) { rushing = true; rush().catch(() => need('site')).finally(() => { rushing = false; }); } return null;
+  };
+  async function rush() {
+    const breath = () => new Promise(r => setTimeout(r, 12));
+    if (!scenes.site && !airing) { airing = true; await CAR.warm(SCENE.kit.makeRenderer($('#site'), SCENE.kit.small() ? 1024 : 2048), THEME); if (!scenes.site) scenes.site = recipes.site($('#site')); }
+    while (!scenes.site) await breath();
+    while (scenes.site.steps) { scenes.site.step(); await breath(); }
+  }
 
   // The stack of tools drops into place when it comes into view, and leans with the pointer.
   if (calm) stack.classList.add('in');
@@ -402,14 +437,16 @@
       if (lit >= 0) light[lit](false); if (!stack.classList.contains('in') || document.hidden) { lit = -1; return; }
       lit = (lit + 1) % light.length; light[lit](true);
     }, 2200);
-    stack.addEventListener('pointermove', e => { pile.style.setProperty('--lean', ((e.clientX / innerWidth - .5) * 26).toFixed(1) + 'deg'); });
+    stack.addEventListener('pointermove', e => { if (e.pointerType !== 'touch') pile.style.setProperty('--lean', ((e.clientX / innerWidth - .5) * 26).toFixed(1) + 'deg'); });
   }
 
-  // Mark the current section in the menu.
-  const menu = $$('nav a'), watch = new IntersectionObserver(es => es.forEach(e => {
-    const a = menu.find(m => m.hash === '#' + e.target.id);
-    if (a) e.isIntersecting ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current');
-  }), { rootMargin: '-45% 0px -50%' });
+  // Mark the current section in the menu. One that is pressed lights up at once and stays lit on the way there.
+  const menu = $$('nav a'), here = new Set(); let aim = null, late;
+  const mark = () => menu.forEach(a => (aim ? a === aim : here.has(a.hash)) ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
+  const watch = new IntersectionObserver(es => { es.forEach(e => { const at = '#' + e.target.id; e.isIntersecting ? here.add(at) : here.delete(at); }); if (aim && here.has(aim.hash)) aim = null; mark(); }, { rootMargin: '-45% 0px -50%' });
+  const free = () => { if (aim) { aim = null; mark(); } };
+  menu.forEach(a => a.addEventListener('click', () => { aim = here.has(a.hash) ? null : a; mark(); clearTimeout(late); late = setTimeout(free, 2500); }));
+  for (const type of ['wheel', 'touchmove']) addEventListener(type, free, { passive: true });
   $$('#projects, #stack, #contact').forEach(x => watch.observe(x));
 
   resize();

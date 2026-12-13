@@ -57,7 +57,7 @@ window.LOADER = (function () {
   async function run(show, during) {
     try { localStorage.setItem('loading', Math.round(performance.now() - began)); } catch { /* private browsing */ }
     const at = new DOMMatrix(getComputedStyle(bar).transform).a; creep.cancel(); bar.animate({ transform: [`scaleX(${at})`, 'scaleX(1)'] }, { duration: 480, easing: 'cubic-bezier(.4, 0, .3, 1)', fill: 'forwards' });
-    const reveal = () => { api.covered = false; try { show(); } finally { release(); } };
+    const reveal = () => { api.covered = false; box.style.pointerEvents = 'none'; try { show(); } finally { release(); } };
     if (still) { reveal(); await box.animate({ opacity: [1, 0] }, { duration: 300, fill: 'forwards' }).finished; return box.remove(); }
     // Never wait long for `during`. If the tower still has floors to come it starts now, or else once the lights are on their way.
     const work = () => Promise.race([beat().then(beat).then(during).catch(() => {}), wait(2500)]), early = up ? null : work();
