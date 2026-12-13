@@ -31,7 +31,6 @@ window.PORTFOLIO = {
   statement: 'I build software that removes small, daily annoyances.',
 
   projectsTitle: 'Projects',
-  screensNote: 'App screens are illustrations with sample data.',
   projects: [
     {
       name: 'Sessionly',

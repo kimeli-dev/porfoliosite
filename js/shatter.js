@@ -1,6 +1,6 @@
 /* The name breaks up as you scroll: a crack runs through the glass from left to right, and behind it the
-   shards come loose, tumble and blow away. Everything is worked out from the scroll position, so scrolling
-   back up puts the name together again. */
+   shards come loose, tumble and blow away. Everything is worked out from the scroll position, so a small
+   scroll back puts the pieces back. Once it has gone completely, it is drawn afresh instead: see js/draft.js. */
 window.Shatter = class {
   // Moments in the break-up, from 0 to 1: the crack crosses the name, each shard holds on a little, then flies.
   static CROSS = 0.5; static CRACK = 0.05; static HOLD = 0.13; static FLY = 0.32;

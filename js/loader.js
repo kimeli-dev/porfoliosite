@@ -50,17 +50,20 @@ window.LOADER = (function () {
     falling,
     // How much of the work is done, from 0 to 1.
     step(v) { creep.updatePlaybackRate(Math.min(2.5, Math.max(.45, 1 + (v - 1 + Math.exp(-creep.effect.getComputedTiming().progress * 5)) * 2))); },
-    // `show` is called at the moment the page comes into view.
-    launch(show = () => {}) { return going = going || run(show); }
+    // `show` is called at the moment the page comes into view, and `during` while the lights come on: the last work before that.
+    launch(show = () => {}, during = () => {}) { return going = going || run(show, during); }
   };
-  async function run(show) {
+  let up = false; api.stacked.then(() => { up = true; });
+  async function run(show, during) {
     try { localStorage.setItem('loading', Math.round(performance.now() - began)); } catch { /* private browsing */ }
     const at = new DOMMatrix(getComputedStyle(bar).transform).a; creep.cancel(); bar.animate({ transform: [`scaleX(${at})`, 'scaleX(1)'] }, { duration: 480, easing: 'cubic-bezier(.4, 0, .3, 1)', fill: 'forwards' });
     const reveal = () => { api.covered = false; try { show(); } finally { release(); } };
     if (still) { reveal(); await box.animate({ opacity: [1, 0] }, { duration: 300, fill: 'forwards' }).finished; return box.remove(); }
+    // Never wait long for `during`. If the tower still has floors to come it starts now, or else once the lights are on their way.
+    const work = () => Promise.race([beat().then(beat).then(during).catch(() => {}), wait(2500)]), early = up ? null : work();
     await api.stacked;
     // The top lands, and every light comes on.
-    box.classList.add('done'); await wait(700);
+    box.classList.add('done'); await Promise.all([wait(420), early || work()]);
     const go = (el, frames, options) => el.animate(frames, { fill: 'forwards', ...options });
     const rocket = $('.rocket'), r = $('.pad').getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
     go($('.track'), { opacity: [1, 0] }, { duration: 200 });
@@ -69,7 +72,7 @@ window.LOADER = (function () {
     // Crouch, then up.
     go(rocket, [{ transform: 'none', easing: 'cubic-bezier(.3,0,.4,1)' }, { transform: 'translateY(5px) scale(1.07,.9)', offset: .3, easing: 'cubic-bezier(.6,0,.9,.5)' }, { transform: `translateY(${-(y + 320)}px) scale(.94,1.1)` }], { duration: 950 });
     $('.halo').style.left = x + 'px'; $('.halo').style.top = y + 'px';
-    await wait(400);
+    await wait(300);
     reveal();
     for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); // the first pictures take longest
     const far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) + 20, open = { duration: 1050, easing: 'cubic-bezier(.6, 0, .2, 1)' }, halo = $('.halo');

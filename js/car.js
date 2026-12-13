@@ -449,7 +449,12 @@
       add(new T.TorusGeometry(R, .0042, 14, 72), mats.alloy, badge).position.z = .001;
       const tag = document.createElement('canvas'); tag.width = 256; tag.height = 60;
       const c = tag.getContext('2d'); c.fillStyle = '#e9ecf5'; c.fillRect(0, 0, 256, 60); c.fillStyle = '#10101c'; c.font = '800 46px Archivo, Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('DEV 001', 128, 33);
-      const face = (y, z) => { ray.set(new T.Vector3(4, y, z), new T.Vector3(-1, 0, 0)); const hit = ray.intersectObject(target)[0]; return hit ? hit.point.x : 2.3; };
+      // Thousands of rays look for the front of the car, so they only get to see the nose: testing the whole body took two seconds.
+      const nose = new T.Mesh(new T.BufferGeometry(), target.material), hide = target.geometry, spots = hide.attributes.position, near = i => spots.getX(i) > 1.7 && spots.getZ(i) > -.04 && Math.abs(spots.getY(i) - KIDNEY.y) < KIDNEY.h + .12, tris = [];
+      for (let i = 0; i < hide.index.count; i += 3) { const t = [0, 1, 2].map(k => hide.index.getX(i + k)); if (t.some(near)) tris.push(...t); }
+      nose.geometry.setAttribute('position', spots); nose.geometry.setIndex(tris);
+      const met = new Map(); // both sides ask for the same spots
+      const face = (y, z) => { const key = y * 1e4 + z; if (!met.has(key)) { ray.set(new T.Vector3(4, y, z), new T.Vector3(-1, 0, 0)); met.set(key, ray.intersectObject(nose)[0]?.point.x ?? 2.3); } return met.get(key); };
       mats.chrome = make({ color: 0xe9ecf4, metalness: 1, roughness: .09, envMapIntensity: 1.6 }); mats.vane = make({ color: 0x2a2c34, metalness: .7, roughness: .3, side: T.DoubleSide });
       const halo = new T.MeshBasicMaterial({ color: '#dfe9ff' }); kidneys(mats, add, face, halo);
       const plate = new T.CanvasTexture(tag); plate.colorSpace = T.SRGBColorSpace;

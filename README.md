@@ -64,6 +64,8 @@ previews read those.
 | `js/computer.js` | The computer in the top room: the screen with its terminal, the tower, the keyboard |
 | `js/glass.js` | The frosted glass lettering |
 | `js/loader.js`, `css/loader.css` | The loading screen |
+| `js/draft.js` | The name arriving: drawn like a plan, then filled with glass |
+| `js/burst.js` | What flies out of the car's screen when the projects open |
 | `js/shatter.js` | The name breaking into shards as you scroll |
 | `js/screens.js` | The floating app screens |
 | `js/page.js` | Turns `content.js` into the page |

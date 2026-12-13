@@ -52,7 +52,6 @@
   letters($('.statement p'), C.statement);
 
   $('.projects > h2').textContent = C.projectsTitle;
-  $('.note').textContent = C.projects.some(p => p.screen) ? C.screensNote || '' : '';
   $('.float').append(...C.projects.map(p => Screen(p.screen) || el('div', { className: 'screen none' })));
   $('.steps').append(...C.projects.map(() => el('i'))); // how far along the projects, on a phone
   C.projects.forEach((p, i) => {
@@ -96,13 +95,17 @@
   });
   // Phones show two small plates to a row; an odd one at the end gets a row of its own.
   if (ranked.filter(([, ps]) => ps.length < 2).length % 2) $('.stack ul').lastElementChild.classList.add('lone');
-  // On phones the name in the corner leaves as soon as you scroll, and a line along the edge shows how far you are (css/style.css).
-  const line = $('.progress i'); let length = 1; new ResizeObserver(() => { length = Math.max(1, document.documentElement.scrollHeight - innerHeight); scrolled(); }).observe(document.body);
+  // On phones the name in the corner leaves as soon as you scroll. A line along the edge shows how far you are, and stands out while you move (css/style.css).
+  const line = $('.progress'), mark = line.querySelector('b'); let length = 1, still, at = -1; new ResizeObserver(() => { length = Math.max(1, document.documentElement.scrollHeight - innerHeight); scrolled(); }).observe(document.body);
   const scrolled = () => {
     document.documentElement.classList.toggle('scrolled', scrollY > 12);
-    line.style.transform = `translateY(${(-100 + 100 * Math.min(1, scrollY / length)).toFixed(2)}%)`;
+    const k = 100 * Math.max(0, Math.min(1, scrollY / length)); line.style.setProperty('--k', k.toFixed(2));
+    if (at !== Math.round(k)) mark.dataset.at = at = Math.round(k);
   };
-  addEventListener('scroll', scrolled, { passive: true }); scrolled();
+  addEventListener('scroll', () => {
+    scrolled(); document.documentElement.classList.add('scrolling');
+    clearTimeout(still); still = setTimeout(() => document.documentElement.classList.remove('scrolling'), 900);
+  }, { passive: true }); scrolled();
   window.TOOLS = { light: both, held: false }; // js/main.js lights them in turn
   pile.style.setProperty('--n', ranked.length);
 

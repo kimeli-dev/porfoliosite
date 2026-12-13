@@ -1,5 +1,6 @@
 /* Inside the car of the opening scene: seats, steering wheel, dashboard and its two screens.
-   The big screen lists the projects; the first one opens and the page with the projects comes out of it (see `leap` in js/main.js).
+   The big screen lists the projects; the first one opens and the page with the projects comes out of it (see `lay` in js/main.js), while the others
+   leave the screen and fly past (js/burst.js).
    Measured like the car itself: metres, driving towards +x, the driver on the right (+z). */
 (function () {
   const T = THREE, { clamp, span, ease } = SCENE;
@@ -49,44 +50,59 @@
       const { x0, y0, w, h } = this.grid(), k = ease(span(open, .12, 1));
       return { x: lerp(x0 / 1600, 0, k), y: lerp(y0 / 1000, 0, k), w: lerp(w / 1600, 1, k), h: lerp(h / 1000, 1, k), k };
     }
-    // `wake` from 0, switched off, to 1, all tiles there. `open` from 0 to 1 opens the first one until it is the whole screen, while the others fly past.
+    // Where tile `i` is, as parts of the screen
+    spot(i) { const { cols, gap, x0, y0, w, h } = this.grid(); return { x: (x0 + i % cols * (w + gap)) / 1600, y: (y0 + Math.floor(i / cols) * (h + gap)) / 1000, w: w / 1600, h: h / 1000 }; }
+    hues(theme) { return [theme.accent, theme.night || theme.accent, theme.buildings.wall, theme.buildings.roof]; }
+    // Icon above, name below, on as many lines as it needs. `grow` is how far the tile has opened.
+    face(g, i, hue, x, y, tw, th, w, grow = 0) {
+      const { projects } = this, font = (w, s) => `${w} ${s}px Archivo, "Arial Narrow", Arial, sans-serif`;
+      g.save(); g.translate(x + tw / 2, y + th * .4); const z = Math.min(tw, th) / 100 * .46 * (1 + grow * .25); g.scale(z, z); g.fillStyle = '#fff'; (icons[projects[i].building] || icons.tower)(g, hue); g.restore();
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const big = 1 + grow * 2.1; let size = 44; const lines = [''];
+      g.font = font(700, size); for (const word of projects[i].name.split(' ')) { const now = lines[lines.length - 1], next = now ? now + ' ' + word : word; if (now && g.measureText(next).width > w - 36) lines.push(word); else lines[lines.length - 1] = next; }
+      while (size > 24 && lines.some(l => g.measureText(l).width > w - 28)) g.font = font(700, size -= 2);
+      g.font = font(700 + Math.round(grow) * 100, size * big);
+      lines.forEach((l, j) => g.fillText(l, x + tw / 2, y + th * (lines.length > 1 ? .78 : .85) + j * size * big * 1.02));
+    }
+    // A picture of one tile by itself, with a bright rim, for when it has left the screen
+    card(i, theme) {
+      const { w, h } = this.grid(), c = document.createElement('canvas'), g = c.getContext('2d'), hues = this.hues(theme), hue = hues[i % hues.length]; c.width = Math.round(w); c.height = Math.round(h);
+      g.fillStyle = hue; g.beginPath(); g.roundRect(0, 0, c.width, c.height, 44); g.fill(); const shine = g.createLinearGradient(0, 0, w * .8, h); shine.addColorStop(0, 'rgba(255,255,255,.34)'); shine.addColorStop(.45, 'rgba(255,255,255,.04)'); shine.addColorStop(1, 'rgba(255,255,255,.14)'); g.fillStyle = shine; g.fill();
+      g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 5; g.beginPath(); g.roundRect(3, 3, c.width - 6, c.height - 6, 41); g.stroke(); this.face(g, i, hue, 0, 0, w, h, w); return c;
+    }
+    // `wake` from 0, switched off, to 1, all tiles there. `open` from 0 to 1 opens the first one until it is the whole screen. `this.dive` says which of the others have left.
     draw(theme, wake, open) {
-      const key = [theme.field, wake.toFixed(3), open.toFixed(3)].join(); if (key === this.last) return;
-      if ((open > 0 && open < 1 || wake > 0 && wake < 1) && (this.rest = !this.rest)) return; // every other picture is enough while it all flies past
-      this.last = key;
+      const left = this.projects.map((_, i) => i > 0 && (this.dive || 0) > Burst.leave(i) + .004), count = left.filter(Boolean).length;
+      const key = [theme.field, wake.toFixed(3), open.toFixed(3), count].join(); if (key === this.last) return;
+      if (count === this.count && (open > 0 && open < 1 || wake > 0 && wake < 1) && (this.rest = !this.rest)) return; // every other picture is enough while it all flies past
+      this.last = key; this.count = count;
       const { c, projects } = this, g = pen(c), W = 1600, H = 1000, font = (w, s) => `${w} ${s}px Archivo, "Arial Narrow", Arial, sans-serif`;
       g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0); g.globalAlpha = 1; g.fillStyle = theme.paper; g.fillRect(0, 0, W, H);
       const haze = g.createRadialGradient(W * .8, H * 1.05, 0, W * .8, H * 1.05, W * .75); haze.addColorStop(0, theme.accent); haze.addColorStop(1, 'transparent');
       g.globalAlpha = .34; g.fillStyle = haze; g.fillRect(0, 0, W, H);
 
-      const text = span(wake, .3, .5), gone = 1 - span(open, .4, .8), { cols, gap, x0, y0, w, h } = this.grid(), rush = 1 + 3.2 * Math.pow(span(open, .06, .9), 1.7);
-      // Everything but the first tile comes nearer and leaves the screen at its edges.
-      const [fx, fy] = [x0 + w / 2, y0 + h / 2], near = on => { g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0); if (on) { g.translate(fx, fy); g.scale(rush, rush); g.translate(-fx, -fy); } };
-      near(true);
+      const text = span(wake, .3, .5), gone = 1 - span(open, .4, .8), { cols, gap, x0, y0, w, h } = this.grid();
       g.textBaseline = 'alphabetic'; g.fillStyle = theme.ink; g.globalAlpha = text * gone;
       g.font = font(800, 104); g.textAlign = 'left'; g.fillText(this.title, 84 - (1 - ease(text)) * 60, 168);
       g.font = font(600, 40); g.textAlign = 'right'; g.fillText(this.name, W - 84, 160);
 
-      const paints = [theme.accent, theme.night || theme.accent, theme.buildings.wall, theme.buildings.roof];
+      const paints = this.hues(theme);
       const tile = i => {
         const k = pop(span(wake, .36 + i * .055, .6 + i * .055)); if (k <= .01) return;
         const first = i === 0, grow = first ? this.first(open).k : 0, dip = first ? Math.sin(Math.PI * span(open, 0, .16)) * .09 : 0, col = i % cols, row = Math.floor(i / cols);
-        near(!first); const s = k * (1 - dip), bx = x0 + col * (w + gap), by = y0 + row * (h + gap);
+        const s = k * (1 - dip), bx = x0 + col * (w + gap), by = y0 + row * (h + gap);
         const x = lerp(bx + w * (1 - s) / 2, -4, grow), y = lerp(by + h * (1 - s) / 2, -4, grow), tw = lerp(w * s, W + 8, grow), th = lerp(h * s, H + 8, grow);
         const hue = paints[i % paints.length]; g.globalAlpha = first ? 1 : gone; g.fillStyle = hue;
+        if (left[i]) { g.strokeStyle = theme.hot; g.lineWidth = 4; g.globalAlpha = gone * .4; g.beginPath(); g.roundRect(x + 4, y + 4, tw - 8, th - 8, 42); g.stroke(); return; } // its empty place
         g.beginPath(); g.roundRect(x, y, tw, th, lerp(44, 0, grow)); g.fill();
         if (grow > 0) { g.globalAlpha = ease(span(open, .5, .9)); g.fillStyle = theme.paper; g.fill(); }
         const show = first ? 1 - span(open, .4, .7) : gone; if (show <= 0) return;
         // Icon above, name below, on as many lines as it needs
-        g.globalAlpha = show * clamp(k); g.save(); g.translate(x + tw / 2, y + th * .4); const z = Math.min(tw, th) / 100 * .46 * (1 + grow * .25); g.scale(z, z); g.fillStyle = '#fff'; (icons[projects[i].building] || icons.tower)(g, hue); g.restore();
-        g.fillStyle = '#fff'; g.textAlign = 'center'; const big = 1 + grow * 2.1; let size = 44; const lines = [''];
-        g.font = font(700, size); for (const word of projects[i].name.split(' ')) { const now = lines[lines.length - 1], next = now ? now + ' ' + word : word; if (now && g.measureText(next).width > w - 36) lines.push(word); else lines[lines.length - 1] = next; }
-        while (size > 24 && lines.some(l => g.measureText(l).width > w - 28)) g.font = font(700, size -= 2);
-        g.font = font(700 + Math.round(grow) * 100, size * big);
-        lines.forEach((l, j) => g.fillText(l, x + tw / 2, y + th * (lines.length > 1 ? .78 : .85) + j * size * big * 1.02));
+        g.globalAlpha = show * clamp(k); this.face(g, i, hue, x, y, tw, th, w, grow);
       };
       for (let i = projects.length - 1; i >= 0; i--) tile(i); // the first one last, because it covers the others
-      near(false);
+      // The tap that opens it: a ring from the middle of the first tile, across the whole screen
+      for (const late of [0, .09]) { const k = span(open, .01 + late, .34 + late); if (k > 0 && k < 1) { g.strokeStyle = '#fff'; g.globalAlpha = (1 - k) ** 1.5 * .9; g.lineWidth = 26 * (1 - k) + 3; g.beginPath(); g.arc(x0 + w / 2, y0 + h / 2, 30 + 1250 * ease(k), 0, 7); g.stroke(); } }
+      const tap = span(open, 0, .16); if (tap > 0 && tap < 1) { g.fillStyle = '#fff'; g.globalAlpha = Math.sin(Math.PI * tap) * .55; g.beginPath(); g.arc(x0 + w / 2, y0 + h / 2, 34 + 40 * tap, 0, 7); g.fill(); }
       // Switched off it is black; light spreads from the middle as it wakes.
       const lit = span(wake, 0, .3); if (lit < 1) { g.globalAlpha = 1 - ease(lit); g.fillStyle = '#04050a'; g.fillRect(0, 0, W, H); g.globalAlpha = Math.sin(Math.PI * lit); g.fillStyle = theme.hot; g.fillRect(W / 2 - W / 2 * ease(lit), H / 2 - 3, W * ease(lit), 6); }
       g.globalAlpha = 1; this.map.needsUpdate = true;
@@ -132,7 +148,8 @@
   const smooth = (a, b, x) => { const k = clamp((x - a) / (b - a)); return k * k * (3 - 2 * k); };
   const picture = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; };
 
-  const TAN = '#a5532c', INK = '#1c1c23', THREAD = '#e9c7a1';
+  // Tan leather in the coupe; black with yellow thread in the open car, which passes its `name` to `build`.
+  const INK = '#1c1c23'; let TAN, THREAD, badge; const trim = open => { [TAN, THREAD] = open ? ['#24252e', '#ffc93c'] : ['#a5532c', '#e9c7a1']; badge = open || '911'; }; trim();
   const grain = (g, w, h, n, k = .05) => { for (let i = 0; i < n; i++) { g.fillStyle = `rgba(${i % 2 ? '255,230,210' : '0,0,0'},${k * Math.random()})`; g.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 3, 1 + Math.random() * 2); } };
   const sewn = (g, points, colour = THREAD, wide = 3) => {
     const go = () => { g.beginPath(); points.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
@@ -151,7 +168,7 @@
     if (back) { // the headrest is one piece with the rest, black, with the number pressed into it
       const k = g.createLinearGradient(0, 0, 0, y(neck)); k.addColorStop(0, '#26262f'); k.addColorStop(1, INK); g.fillStyle = k; g.beginPath(); g.moveTo(0, 0); g.lineTo(w, 0); g.lineTo(w, y(.6)); g.quadraticCurveTo(w * .5, y(.84), 0, y(.6)); g.fill();
       const arc = []; for (let i = 0; i <= 30; i++) { const q = i / 30; arc.push([w * q, (1 - q) * (1 - q) * y(.6) + 2 * q * (1 - q) * y(.84) + q * q * y(.6) + 9]); } sewn(g, arc);
-      g.font = '800 34px Archivo, Arial, sans-serif'; g.textAlign = 'center'; g.fillStyle = 'rgba(0,0,0,.6)'; g.fillText('911', w / 2, y(.885)); g.fillStyle = 'rgba(255,255,255,.2)'; g.fillText('911', w / 2, y(.885) + 2);
+      g.font = '800 34px Archivo, Arial, sans-serif'; g.textAlign = 'center'; g.fillStyle = 'rgba(0,0,0,.6)'; g.fillText(badge, w / 2, y(.885)); g.fillStyle = 'rgba(255,255,255,.2)'; g.fillText(badge, w / 2, y(.885) + 2);
     }
     for (const x of [L, R]) sewn(g, [[x, back ? y(neck - .02) : 0], [x, h]]);
     g.fillStyle = INK; g.fillRect(0, 0, w * .06, h); g.fillRect(w * .94, 0, w * .06, h); for (const x of [w * .075, w * .925]) sewn(g, [[x, back ? y(.6) : 0], [x, h]], THREAD, 2.4);
@@ -207,7 +224,8 @@
 
     /* `make` gives a material that is cut like the rest of the car. Returns the group with everything that stays put;
        the parts for the driver's door go into `door`. The layout follows the cabin of a 911 Turbo S. */
-    build(make, mats, door, badge) {
+    build(make, mats, door, crest, open) {
+      trim(open);
       const room = new T.Group(), name = PORTFOLIO.name;
       // Pieces that share a material and never move apart become one mesh. A bin is the group they are collected for.
       const bins = new Map(), add = (g, m, into = room) => { if (!bins.has(into)) bins.set(into, new Map()); const b = bins.get(into); if (!b.has(m)) b.set(m, []); b.get(m).push(g); };
@@ -220,7 +238,7 @@
       };
       const two = { side: T.DoubleSide };
       const hide = make({ color: TAN, roughness: .52, envMapIntensity: .6, ...two }), soft = make({ color: 0x1d1e26, roughness: .68, envMapIntensity: .65, ...two }), carpet = make({ color: 0x17171e, roughness: 1, envMapIntensity: .12, ...two }), satin = make({ color: 0x5a5c68, roughness: .45, metalness: .55, envMapIntensity: .9, ...two });
-      const stitch = make({ color: 0xe8c9a6, roughness: .7 }), weave = make({ map: carbon(), roughness: .25, clearcoat: 1, clearcoatRoughness: .05, ...two }), pleat = make({ map: quilt(), roughness: .5, envMapIntensity: .6, ...two }), grille = make({ map: mesh(), roughness: .5, metalness: .4, ...two });
+      const stitch = make({ color: THREAD, roughness: .7 }), weave = make({ map: carbon(), roughness: .25, clearcoat: 1, clearcoatRoughness: .05, ...two }), pleat = make({ map: quilt(), roughness: .5, envMapIntensity: .6, ...two }), grille = make({ map: mesh(), roughness: .5, metalness: .4, ...two });
       const bolt = make({ map: leather(true), roughness: .5, envMapIntensity: .6, ...two }), cushion = make({ map: leather(false), roughness: .5, envMapIntensity: .6, ...two }), belt = make({ color: 0x30313c, roughness: .8, ...two }), mark = make({ color: 0xd8481c, roughness: .5, ...two }), looking = make({ color: 0x8c92ad, metalness: 1, roughness: .07, envMapIntensity: 1.1 });
       const lit = (map, more) => new T.MeshBasicMaterial({ map, fog: false, ...more }), clear = { transparent: true, depthWrite: false };
       const tube = (points, r, m, into, n = 40, closed = false) => add(new T.TubeGeometry(new T.CatmullRomCurve3(points.map(p => new T.Vector3(...p)), closed), n, r, 8, closed), m, into);
@@ -315,7 +333,7 @@
         add(slab(.12, .022, .012, .006, .004).translate(.1, 0, -.005).rotateZ(-Math.PI / 2 + s * .2), mats.alloy, wheel); add(slab(.05, .075, .005, .012, .002).rotateZ(s * -.15).translate(s * .128, .038, -.036), mats.alloy, wheel);
         add(new T.CylinderGeometry(.007, .009, .13, 14).rotateZ(Math.PI / 2 + s * .15).translate(s * .1, .03, -.065), mats.gloss, column);
       }
-      add(new T.SphereGeometry(1, 40, 24).scale(.06, .056, .024), soft, wheel); add(new T.TorusGeometry(.058, .0018, 10, 60).scale(1, .94, 1).translate(0, 0, .004), mats.alloy, wheel); add(new T.TorusGeometry(.0215, .0016, 10, 40).translate(0, .002, .0245), mats.alloy, wheel); add(new T.CircleGeometry(.0215, 36).translate(0, .002, .0248), badge, wheel);
+      add(new T.SphereGeometry(1, 40, 24).scale(.06, .056, .024), soft, wheel); add(new T.TorusGeometry(.058, .0018, 10, 60).scale(1, .94, 1).translate(0, 0, .004), mats.alloy, wheel); add(new T.TorusGeometry(.0215, .0016, 10, 40).translate(0, .002, .0245), mats.alloy, wheel); add(new T.CircleGeometry(.0215, 36).translate(0, .002, .0248), crest, wheel);
       add(new T.CylinderGeometry(.0125, .0135, .016, 28).rotateX(Math.PI / 2).translate(.052, -.05, .006), mats.alloy, wheel); add(new T.CircleGeometry(.0085, 24).translate(.052, -.05, .0143), mark, wheel);
       add(new T.CylinderGeometry(.036, .05, .26, 24).rotateX(Math.PI / 2).translate(0, -.006, -.15), mats.gloss, column);
 
@@ -347,9 +365,9 @@
       const head = new T.Group(); head.position.set(.4, 1.168, 0); head.rotation.y = .12; room.add(head); // turned a little towards the driver
       const shell = new T.SphereGeometry(1, 48, 24), q = shell.attributes.position; for (let i = 0; i < q.count; i++) if (q.getX(i) < 0) q.setX(i, 0); shell.computeVertexNormals();
       add(shell.scale(.026, .032, .117), mats.gloss, head); add(slab(.014, .068, .238, .0069, .0065), mats.gloss, head);
-      add(new T.SphereGeometry(.011, 20, 14).translate(.026, .008, 0), mats.alloy, head); tube([[.426, 1.178, 0], [.43, 1.205, 0], [.412, 1.25, 0]], .0062, mats.gloss); add(slab(.05, .012, .05, .02, .004).translate(.4, 1.254, 0), mats.gloss);
+      add(new T.SphereGeometry(.011, 20, 14).translate(.026, .008, 0), mats.alloy, head); tube([[.426, 1.178, 0], [.43, 1.205, 0], [.412, 1.25, 0]], .0062, mats.gloss); if (!open) add(slab(.05, .012, .05, .02, .004).translate(.4, 1.254, 0), mats.gloss);
       const mirror = new T.Mesh(CAR911.looking(.232, .062, 6), looking); mirror.position.x = -.0078; head.add(mirror);
-      add(slab(.1, .012, .07, .01, .003).translate(.16, 1.272, 0), mats.gloss); add(new T.BoxGeometry(.06, .002, .04).translate(.16, 1.265, 0), line);
+      if (!open) { add(slab(.1, .012, .07, .01, .003).translate(.16, 1.272, 0), mats.gloss); add(new T.BoxGeometry(.06, .002, .04).translate(.16, 1.265, 0), line); }
 
       pack();
       // Getting in: the wheel swings down and the seat slides forward to meet the driver. k from 0 to 1.

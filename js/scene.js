@@ -363,6 +363,8 @@
   const ARRIVE = [0.6, 0.84], UNLOCK = [0.845, 0.895], DOOR = [0.89, 1.05], SHUT = [1.16, 1.28], WAKE = [1.16, 1.32], HOLD = 1.34, DRIVE = [1.35, 1.66], INTO = [1.35, 1.57], THROUGH = 1.65, LANE = 8.7;
   class Street {
     static HOLD = HOLD; static THROUGH = THROUGH;
+    // Two cars take turns: 0 is the 911, 1 the open one with doors that swing up. Each visit starts with the other one.
+    static first = (() => { try { const i = +localStorage.getItem('car') === 1 ? 1 : 0; localStorage.setItem('car', 1 - i); return i; } catch { return 0; } })();
     constructor(canvas, projects, theme) {
       const pal = paletteOf(theme), rnd = random(7);
       this.canvas = canvas; this.theme = theme;
@@ -413,13 +415,12 @@
       const kerb = compile([4.36, 10.44].map(z => ({ g: new T.BoxGeometry(240, 0.14, 0.26).translate(0, 0.07, z), c: 'stone' })), pal);
       const kerbs = new T.Mesh(solidOf(kerb), solid.material); kerbs.receiveShadow = true; this.scene.add(kerbs);
 
-      this.car = CAR911.build(this.u, theme, CAR.studio(this.renderer), this.lines.material, true); this.car.position.z = LANE; this.scene.add(this.car);
-      this.views = this.car.mirrors.map(m => new RearView(m, this.u, theme));
+      this.cars = []; this.use(this.garage(Street.first));
       // Lamp light, and a few real lights so the car and the shopfronts pick it up as it passes. By day they are there but off.
       this.glow = [halos(lamps, this.u, theme.warm || '#ffffff', 3.2), pools(lamps, this.u, theme.warm || '#ffffff', 3.4)]; this.scene.add(...this.glow);
       this.wake = 1;
       this.bulbs = lamps.slice(0, 5).map(([x, y, z]) => { const l = new T.PointLight(theme.warm || '#ffffff', 26, 11, 1.7); l.position.set(x, y - 0.3, z); l.userData.home = l.position.clone(); this.scene.add(l); return l; });
-      this.flat = [ground, road]; nearFirst(this);
+      this.flat = [ground, road]; nearFirst({ car: this.car, flat: this.flat });
       // Sparks that rise where the wave passes as the street comes back
       const dots = [], luck = []; for (let i = 0; i < 1500; i++) { const a = rnd() * Math.PI * 2, r = 1.5 + Math.sqrt(rnd()) * 42; dots.push(Math.cos(a) * r, 0.1, LANE + Math.sin(a) * r); luck.push(rnd()); }
       this.sparks = new T.Points(buffer({ position: [dots, 3], luck: [luck, 1] }), new T.ShaderMaterial({
@@ -435,8 +436,33 @@
       this.scene.add(ground, road, solid, this.lines);
       this.sun = makeSun(this.scene, small() ? 1024 : 2048, this.half + 12, theme.light);
       this.ray = new T.Raycaster(); this.v = new T.Vector3(); this.time = 0;
-      this.car.inside.screen.draw(theme, 0, 0); this.car.inside.dials.draw(theme, 0);
-      this.resize(); prepare(this, [this.car.inside.room, this.sparks]);
+      this.car.spare = true; this.resize(); prepare(this, [this.car.inside.room, this.sparks]);
+    }
+
+    // Builds one of the cars, out of sight.
+    garage(i) {
+      const car = this.cars[i] = CAR911.build(this.u, this.theme, CAR.studio(this.renderer), this.lines.material, true, i === 1);
+      car.views = car.mirrors.map(m => new RearView(m, this.u, this.theme)); car.position.set(-200, 0, LANE); car.visible = false; this.scene.add(car);
+      car.inside.screen.draw(this.theme, 0, 0); car.inside.dials.draw(this.theme, 0); return car;
+    }
+    use(car) { if (this.car) this.car.visible = false; this.car = car; car.visible = true; this.views = car.views; if (this.w) this.course(); }
+    // The second car follows when there is time, in steps. All of it is drawn once before anyone sees it, so that it doesn't stop the picture later.
+    get alone() { return this.ready && !this.coming; }
+    async second() {
+      this.coming = true; const i = 1 - Street.first, pause = ms => new Promise(r => setTimeout(r, ms));
+      CAR911.shapes(i === 1); await pause(60);
+      const car = this.garage(i), { renderer, scene, camera } = this; nearFirst({ car, flat: [] }); renderer.compile(car, camera, scene);
+      do await pause(60); while (!renderer.info.programs.every(p => p.isReady()));
+      const list = [], rest = []; car.traverse(o => { if (o.geometry) list.push(o); }); const mine = new Set(list); scene.traverse(o => { if (o.geometry && !mine.has(o)) rest.push([o, o.layers.mask]); });
+      const n = load.touch ? 25 : 60;
+      for (let k = 0; k < list.length; k += n) {
+        const part = list.slice(k, k + n).map(o => [o, o.frustumCulled]), dull = new Set(list.slice(k, k + n)), was = this.car.visible;
+        for (const r of rest) r[0].layers.mask = 0; for (const o of list) o.layers.mask = dull.has(o) ? 1 : 0; for (const [o] of part) o.frustumCulled = false;
+        car.visible = true; car.enter(true); this.car.visible = false; renderer.shadowMap.autoUpdate = false; renderer.render(scene, camera); renderer.shadowMap.autoUpdate = true;
+        car.visible = false; car.enter(false); this.car.visible = was; for (const [o, c] of part) o.frustumCulled = c; for (const [o, m] of rest) o.layers.mask = m; for (const o of list) o.layers.mask = 1;
+        await pause(30);
+      }
+      car.spare = true; this.beat = -1;
     }
 
     recolour(theme) {
@@ -448,7 +474,7 @@
       for (const o of this.glow) o.material.uniforms.uColor.value.set(warm);
       for (const l of this.bulbs) l.color.set(warm);
       for (const p of this.paints) tintLive(p, theme);
-      this.car.recolour(theme); for (const v of this.views) v.recolour(theme);
+      for (const car of this.cars) if (car) { car.recolour(theme); for (const v of car.views) v.recolour(theme); }
     }
 
     resize() {
@@ -472,6 +498,12 @@
         [0.47, [-21 * s, t ? 46 : 31, t ? 50 : 34 * Math.max(1, s)], [-1, t ? -6 : -0.5, 3]],
         [0.62, [4 * s, t ? 44 : 25, t ? 46 : 33 * Math.max(1, s)], [2 * s, t ? -4 : 0.5, 2]]
       ];
+      this.course();
+    }
+
+    // The way in, from where the blueprint ends to the dashboard and on into its screen
+    course() {
+      const t = this.tall, aspect = this.camera.aspect, open = this.car.open;
       // From there one unbroken move: position, what it looks at, lens. The car stands at x = 0.
       const K = CAR.parts.SCALE, at = ([x, y, z]) => [x * K, y * K, LANE + z * K], { WIDE, HIGH, TILT, SPOT, EYE } = COCKPIT, spot = at(SPOT), eye = at(EYE), LENS = 30;
       const lens = v => t ? Math.min(92, 2 * Math.atan(Math.tan(v * Math.PI / 360) * 1.75) * 180 / Math.PI) : v;
@@ -480,8 +512,9 @@
         [0.62, ...last[1], ...last[2], 28], [0.635, ...last[1], ...last[2], 28],
         [0.80, 8.6, 2.3, 18.4, -0.4, 1.5, LANE, lens(30)],
         [0.90, 0.6, 2, 16.6, 0, 1.25, LANE + 0.6, lens(30)],
-        [1.00, -1.5, 2.95, 13.3, 0.1, 0.95, LANE + 0.6, lens(38)],
-        [1.09, -0.45, 1.66, 10.6, 0.85, 1.12, LANE + 0.12, lens(50)],
+        // Into the open car it goes from above, over the side, so that it keeps clear of the raised door.
+        ...open ? [[1.00, -2.3, 3.1, 12.9, 0.2, 0.95, LANE + 0.4, lens(40)], [1.09, -1.15, 2.45, 9.9, 0.75, 1.05, LANE + 0.15, lens(52)]]
+          : [[1.00, -1.5, 2.95, 13.3, 0.1, 0.95, LANE + 0.6, lens(38)], [1.09, -0.45, 1.66, 10.6, 0.85, 1.12, LANE + 0.12, lens(50)]],
         [1.19, eye[0] - 0.08, eye[1] + 0.04, eye[2] + 0.04, 1, 1.2, LANE + 0.2, lens(60)],
         [HOLD, eye[0], eye[1], eye[2] - 0.2, 1, 1.24, LANE + 0.06, lens(54)],
         [1.39, eye[0] - 0.05, eye[1] + 0.02, eye[2] - 0.22, 1, 1.24, LANE + 0.05, lens(62)], // it draws back for a moment before it dives
@@ -524,8 +557,13 @@
       for (const o of this.glow) { o.visible = dark; o.material.uniforms.uAlpha.value = on; }
       for (const l of this.bulbs) l.intensity = dark ? 26 * on * (1 - this.plan) : 0;
       // The car drives past over and over. As the camera rises it speeds away, then comes back to stop in front of it.
-      const run = this.half + 20, speed = 5.2, car = this.car, parked = p > 0.57, ride = span(p, ...ARRIVE);
-      const x = parked ? -54 * Math.pow(1 - ride, 2.4) + this.driven(p) : ((this.time * speed + run * 0.72) % (run * 2)) - run + 130 * Math.pow(span(p, 0.4, 0.57), 2);
+      const run = this.half + 20, speed = 5.2, parked = p > 0.57, ride = span(p, ...ARRIVE);
+      // Each time it has gone by, the other car takes its place, as soon as it can do so out of sight.
+      const way = this.time * speed + run * 0.72, lap = Math.floor(way / (run * 2)), next = this.cars[this.car === this.cars[0] ? 1 : 0];
+      if (lap !== this.lap) { this.swap = this.lap !== undefined; this.lap = lap; }
+      if (this.swap && next?.spare && p < 0.4 && way % (run * 2) < 10) { this.swap = false; this.car.lines.visible = false; this.use(next); }
+      const car = this.car;
+      const x = parked ? -54 * Math.pow(1 - ride, 2.4) + this.driven(p) : (way % (run * 2)) - run + 130 * Math.pow(span(p, 0.4, 0.57), 2);
       car.roll(parked ? (this.was === undefined ? 0 : x - this.was) : dt * speed); this.was = parked ? x : undefined;
       car.position.x = x; car.shell.position.y = parked ? 0 : Math.sin(this.time * 7) * 0.008; car.shell.rotation.z = parked ? -0.011 * Math.sin(Math.PI * span(ride, 0.55, 1)) : 0;
       // It unlocks with two blinks of the lamps and the strips on the mirrors, which blink again as it pulls out
@@ -534,7 +572,7 @@
 
       // Its door, the light inside and the two screens
       const inside = p > 0.85, wake = span(p, ...WAKE), lamp = this.bulbs[this.bulbs.length - 1];
-      car.enter(inside); car.door(ease(span(p, ...DOOR)) * (1 - ease(span(p, ...SHUT)))); car.beam(span(p, 0.93, 1.02) * (1 - span(p, 1.06, 1.14)) * (dark ? 0.95 : 0.6));
+      car.enter(inside || car.open && parked); car.door(ease(span(p, ...DOOR)) * (1 - ease(span(p, ...SHUT)))); car.beam(span(p, 0.93, 1.02) * (1 - span(p, 1.06, 1.14)) * (dark ? 0.95 : 0.6));
       if (inside) {
         // The lamp in the roof comes on with the door and dims once it is shut, when the light round the cabin takes over.
         lamp.position.set(-0.1 + this.driven(p), 1.78, LANE); lamp.intensity = (dark ? 4.6 : 3.4) * span(p, 0.88, 0.96) * (1 - 0.55 * span(p, 1.25, 1.38)); lamp.distance = 5;

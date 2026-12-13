@@ -55,10 +55,17 @@ header nav a { min-height: 44px; border-radius: 10px; }
 nav a:hover { background: color-mix(in srgb, var(--ink) 14%, transparent); }
 nav a[aria-current], nav a[aria-current]:hover { background: var(--ink); color: var(--paper); }
 
-/* The line along the edge on phones. js/page.js says how far; it glides there. */
-.progress { display: none; position: fixed; z-index: 25; right: 0; top: 0; bottom: 0; width: 4px; pointer-events: none; overflow: hidden; border-radius: 4px 0 0 4px; background: color-mix(in srgb, var(--ink) 20%, transparent); }
-.progress i { position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(var(--accent), var(--spark) 55%, #fff); transform: translateY(-100%); will-change: transform; transition: transform .3s cubic-bezier(.2, .7, .3, 1); }
-html:not(.dark) .progress i { background: linear-gradient(var(--spark), var(--accent) 60%, var(--ink)); }
+/* How far down the page you are: a bright line along the right edge. js/page.js sets --k, from 0 to 100.
+   While you scroll it grows, glows and says the percentage. */
+.progress { --k: 0; --w: 6px; position: fixed; z-index: 25; right: 10px; top: 92px; bottom: 28px; width: var(--w); pointer-events: none; opacity: .85; transition: opacity .35s; }
+.progress i { position: absolute; inset: 0; overflow: hidden; border-radius: 9px; background: rgba(12, 10, 44, .55); box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .5), 0 1px 8px rgba(8, 6, 40, .5); transition: transform .3s cubic-bezier(.2, .8, .3, 1.3); }
+.progress i::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(#ff5fa8, #ffb13d 55%, #ffe86b); transform: translateY(calc(var(--k) * 1% - 100%)); transition: transform .18s linear; }
+/* As tall as the line, so that moving it by a percentage follows the end of the colour. */
+.progress b { position: absolute; inset: 0; transform: translateY(calc(var(--k) * 1%)); transition: transform .18s linear; }
+.progress b::before { content: ''; position: absolute; left: 50%; top: 0; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px #ffb13d, 0 0 14px 4px rgba(255, 177, 61, .75); transition: transform .3s cubic-bezier(.2, .8, .3, 1.3); }
+.progress b::after { content: attr(data-at) '%'; position: absolute; right: 20px; top: 0; padding: 5px 9px; border-radius: 9px; background: #14113f; color: #fff; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .45), 0 4px 14px rgba(8, 6, 40, .4); font-size: 13px; font-weight: 750; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; transform: translate(8px, -50%); transition: opacity .25s, transform .25s; }
+.scrolling .progress { opacity: 1; } .scrolling .progress i { transform: scaleX(1.5); } .scrolling .progress b::before { transform: scale(1.25); }
+.scrolling .progress b::after { opacity: 1; transform: translate(0, -50%); }
 
 /* Opening scene */
 /* --ride is the scroll as far as the car's dashboard: 100vh for every .192 of Street.HOLD in js/scene.js. The projects lie over what follows. */
@@ -71,6 +78,12 @@ html:not(.dark) .progress i { background: linear-gradient(var(--spark), var(--ac
 .stage canvas { position: absolute; inset: 0; }
 .sky { position: absolute; inset: 0; background: linear-gradient(var(--field) calc(var(--low, 70%) - 66%), var(--horizon) var(--low, 70%)); }
 h1 { position: absolute; left: 0; right: 0; top: clamp(92px, 15vh, 150px); pointer-events: none; }
+/* The name arriving (js/draft.js): outlines drawn in light, and the glass poured in from the left */
+.drafting > :not(.sr, .draft) { -webkit-mask: linear-gradient(102deg, #000 var(--poured), transparent calc(var(--poured) + 22%)); mask: linear-gradient(102deg, #000 var(--poured), transparent calc(var(--poured) + 22%)); }
+.draft { position: absolute; left: 0; top: 0; overflow: visible; fill: none; stroke: var(--spark); stroke-linecap: round; stroke-linejoin: round; }
+.draft .halo { stroke-width: calc(var(--w) * 5); } .draft .ink { stroke-width: calc(var(--w) * 1.3); } .draft .tip { stroke: #fff; stroke-width: calc(var(--w) * 2.6); }
+:root:not(.dark) .draft { stroke: var(--accent); }
+.guide, .mark { stroke-width: 1.5px; } .guide { opacity: .7; stroke-linecap: butt; }
 /* The name breaking up (js/shatter.js): the glass is gone up to the crack, and the shards are drawn on the canvas */
 .stage .shards { opacity: 1; pointer-events: none; transition: none; }
 .breaking > :not(.sr) { -webkit-mask: linear-gradient(90deg, transparent var(--gone), #000 var(--whole)); mask: linear-gradient(90deg, transparent var(--gone), #000 var(--whole)); }
@@ -108,7 +121,7 @@ h1 { position: absolute; left: 0; right: 0; top: clamp(92px, 15vh, 150px); point
   -webkit-backdrop-filter: blur(7px) saturate(1.5) brightness(1.06); backdrop-filter: blur(7px) saturate(1.5) brightness(1.06); }
 .shade { position: absolute; left: 0; top: 0; overflow: visible; fill: var(--shade); opacity: .3; filter: blur(7px); transform: translateY(8px); }
 .rim { position: absolute; left: 0; top: 0; overflow: visible; filter: none; }
-.rim text, .shade text, clipPath text { font-family: Archivo, 'Arial Narrow', Arial, sans-serif; font-weight: 850; font-stretch: 62%; letter-spacing: -.01em; }
+.rim text, .shade text, .draft text, clipPath text { font-family: Archivo, 'Arial Narrow', Arial, sans-serif; font-weight: 850; font-stretch: 62%; letter-spacing: -.01em; }
 .intro { position: absolute; left: max(2vw, 18px); bottom: clamp(22px, 5vh, 52px); max-width: 27em; font-size: clamp(18px, 1.65vw, 25px); line-height: 1.32; font-weight: 560; text-wrap: pretty; }
 .skip { position: absolute; right: max(2vw, 14px); bottom: clamp(22px, 5vh, 52px); display: flex; align-items: center; min-height: 46px; padding: 0 18px; text-decoration: none; font-weight: 600; font-size: 15px; }
 .skip:hover { background: var(--ink); color: var(--paper); }
@@ -142,6 +155,8 @@ h1 { position: absolute; left: 0; right: 0; top: clamp(92px, 15vh, 150px); point
 .projects.diving { background: var(--paper); will-change: transform, clip-path, opacity; pointer-events: none; }
 /* Blurring what is behind the glass plates would halve the frame rate here */
 .projects.diving * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+/* What flies past meanwhile (js/burst.js) */
+.burst { position: fixed; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; } .burst[hidden] { display: none; } .burst canvas { position: absolute; left: 0; top: 0; width: auto; height: auto; transform-origin: 0 0; opacity: 1; transition: none; } .burst .flyer { visibility: hidden; will-change: transform; }
 /* Light that slides over the glass on the way in */
 .glint { display: none; } .diving .glint { display: block; position: absolute; left: 0; top: 0; width: 100%; height: 100vh; background: linear-gradient(105deg, transparent 38%, rgb(255 255 255 / .05) 42%, rgb(255 255 255 / .26) 50%, rgb(255 255 255 / .05) 53%, transparent 60%); will-change: transform; }
 .moving .projects > h2 { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
@@ -160,7 +175,6 @@ h1 { position: absolute; left: 0; right: 0; top: clamp(92px, 15vh, 150px); point
 .ring { background: var(--accent); }
 .title { position: absolute; left: clamp(16px, 2vw, 30px); right: clamp(16px, 2vw, 30px); bottom: clamp(4px, 1.4vh, 14px); pointer-events: none; }
 .title .pane { --tint: #fff; }
-.note { grid-area: 1 / 1; align-self: start; position: sticky; top: calc(100vh - 52px); top: calc(100svh - 52px); margin: 0; padding-left: max(3vw, 4px); font-size: 14px; }
 
 /* Floating app screens (js/screens.js) */
 .float { position: absolute; left: clamp(14px, 4%, 40px); top: 50%; width: clamp(250px, 41%, 330px); perspective: 900px; pointer-events: none; }
@@ -258,6 +272,10 @@ article ul.details { margin: 26px 0 0; width: 100%; max-width: 27em; }
 .swift .now .tools li { transform: none; opacity: 1; transition: transform .45s cubic-bezier(.3, 1.7, .5, 1), opacity .2s; transition-delay: calc(.24s + var(--t, 0) * 50ms); }
 .tools li:nth-child(2) { --t: 1; } .tools li:nth-child(3) { --t: 2; } .tools li:nth-child(4) { --t: 3; } .tools li:nth-child(n+5) { --t: 4; }
 /* Text steps in as its building takes over */
+/* The words wait until the page has come out of the car's screen, and then drop into place */
+.moving .projects.hush article > *:not(.summary) { opacity: 0; transform: translateY(34px); filter: blur(6px); transition-delay: 0s; }
+.moving .projects.hush .summary i { transform: translateY(.75em) rotateX(-92deg); opacity: 0; animation: none; transition-delay: 0s; }
+.moving .projects.hush .tools li { transform: scale(.6); opacity: 0; transition-delay: 0s; }
 .moving:not(.flat, .swift) article > * { transition: opacity .5s, transform .7s cubic-bezier(.2, .9, .25, 1); }
 .moving:not(.flat, .swift) article:not(.now) > * { opacity: .22; transform: translateX(-36px); }
 .moving:not(.swift) article.now > :nth-child(3) { transition-delay: .07s; }
@@ -392,7 +410,7 @@ article img { display: block; max-width: 100%; max-height: 34vh; margin-top: 22p
   .scrolled header .brand:not(:focus-visible) { opacity: 0; visibility: hidden; transform: translate(-14px, 0) scale(.92); pointer-events: none; transition: opacity .28s, transform .28s cubic-bezier(.3, 0, .6, 1), visibility 0s .28s; }
   /* How far down the page you are: a line of light that grows along the edge of the screen, in place of the browser's own bar. */
   html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; }
-  .progress { display: block; }
+  .progress { --w: 5px; right: 6px; top: 74px; bottom: 22px; }
   /* The menu sits beside the day and night switch and is as high. The bottom of the screen stays free: some hosts put their badge there.
      A plate of light slides to the section in view. */
   nav { --at: 0; --on: 0; position: relative; width: 148px; height: 44px; padding: 2px; border-radius: 14px; background: var(--plate), color-mix(in srgb, var(--paper) 78%, transparent); box-shadow: inset 0 1px 0 var(--lip), 0 6px 16px rgb(0 0 0 / .2); }
@@ -428,7 +446,7 @@ article img { display: block; max-width: 100%; max-height: 34vh; margin-top: 22p
   .steps i, :root:not(.dark) .steps i { flex: 1; width: auto; height: 3px; border-radius: 3px; background: linear-gradient(90deg, #fff 50%, rgb(255 255 255 / .28) 50%) 100% 0 / 200% 100%; transition: background-position .4s cubic-bezier(.2, .9, .25, 1); }
   .steps .on, :root:not(.dark) .steps .on { background-position: 0 0; }
   .moving .screen.show { animation: bob 6s 1s ease-in-out infinite; }
-  .walk { display: block; } .note { position: static; padding: 0 4px 24px; }
+  .walk { display: block; }
   .panel { height: 55vh; height: 55svh; top: 0; margin: 0 -14px; z-index: 3; clip-path: none; }
   .title { bottom: 20px; } .go a:active { transform: scale(.96); }
   .list { padding: 0 4px; }
@@ -467,15 +485,13 @@ article img { display: block; max-width: 100%; max-height: 34vh; margin-top: 22p
   .swift .tools, .swift .go { margin-top: 11px; } .swift .tools { gap: 6px; } .swift .tools li { padding: 3px 9px; font-size: 13px; } .swift .go a { min-height: 44px; }
 }
 /* Where the words need the room, the note comes after the projects */
-:root:not(.swift) .note { position: static; grid-area: 2 / 1; padding-bottom: 24px; }
-@media (max-height: 500px) { .note { position: static; grid-area: 2 / 1; padding-bottom: 24px; } }
 /* A phone on its side */
 @media (min-aspect-ratio: 1/1) and (max-height: 500px) {
   :root { --gutter: max(5vw, 18px, env(safe-area-inset-left), env(safe-area-inset-right)); --side: max(2vw, 14px, env(safe-area-inset-left), env(safe-area-inset-right)); }
   header { padding: 8px var(--side); gap: 8px; } header .brand { font-size: 14px; } nav { padding: 3px; } header nav a { min-height: 38px; padding: 0 clamp(9px, 1.7vw, 14px); font-size: 14px; }
   header .mode { width: 46px; height: 46px; border-radius: 15px; } header .mode .knob { left: 5px; top: 5px; width: 36px; height: 36px; } header .mode.dusk .knob { transform: none; } header .mode .puff, header .mode .specks { display: none; }
   .stage .intro, .story p { left: var(--side); } .stage .skip { right: var(--side); min-height: 42px; } .stage .intro, .stage .skip { bottom: 18px; } .story p { bottom: 24px; font-size: clamp(24px, 4.2vw, 34px); }
-  .note { top: calc(100svh - 28px); font-size: 11px; white-space: nowrap; } .steps, .hint { display: none; } .projects { padding: 0 var(--side); } .walk { gap: 18px; }
+  .steps, .hint { display: none; } .projects { padding: 0 var(--side); } .walk { gap: 18px; }
   article { padding: 54px 0 32px; } .swift article { padding: 54px 0 32px; } .kind { font-size: 14px; margin-bottom: 6px; } .summary { font-size: clamp(20px, 3.3vw, 27px); }
   .tools, .go { margin-top: 11px; } .tools { gap: 6px; } .tools li { padding: 3px 9px; font-size: 13px; } .go a { min-height: 42px; }
   .float { left: 12px; width: 204px; } .screen { padding: 12px; border-radius: 20px; font-size: 14px; } .head { margin-bottom: 9px; } .head strong { font-size: 21px; } .row { padding: 6px 9px; gap: 8px; } .row b { width: 38px; } .act { padding: 8px; margin-top: 6px; }
@@ -495,7 +511,6 @@ article img { display: block; max-width: 100%; max-height: 34vh; margin-top: 22p
 .calm .slab { transition: none !important; }
 .calm { scroll-behavior: auto; }
 .calm .screen, .calm .screen * { transition: none !important; }
-.flat .note { display: none; }
 .calm .story p { display: none; }
 .flat .panel, .flat .plot { display: none; }
 .flat .contact { margin-top: 0; min-height: 0; padding-top: 90px; }
