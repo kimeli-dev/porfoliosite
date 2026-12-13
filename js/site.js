@@ -105,13 +105,20 @@
   }
 
   window.Site = class {
-    constructor(canvas, theme, text, still, ways = []) {
+    /* Built in steps with a pause at each `yield`, so that it can be done little by little while the page is in use: call `step` until `steps` is gone.
+       `finish` does the rest at once. */
+    constructor(...all) { this.steps = this.raise(...all); this.step(); }
+    step() { if (this.steps?.next().done) this.steps = null; }
+    finish() { while (this.steps) this.step(); return this; }
+    *raise(canvas, theme, text, still, ways = []) {
       const pal = K.paletteOf(theme), rnd = K.random(5), crane = 'crane';
       this.canvas = canvas; this.still = still; this.theme = theme;
       this.renderer = K.makeRenderer(canvas, K.small() ? 1024 : 2048);
       this.scene = new T.Scene(); this.scene.fog = new T.Fog(theme.horizon || theme.finale || theme.field, 50, 170);
       this.camera = new T.PerspectiveCamera(32, 1, 0.5, 260);
+      yield;
       this.env = CAR.surroundings(this.renderer, theme); this.mirror = new K.Mirror(theme.wet || 0);
+      yield;
       const shared = { uDir: { value: new T.Vector3(0, 1, 0) }, uCut: { value: 999 }, uTime: { value: 0 }, uInk: { value: K.rgb(theme.night || theme.ink) }, uHot: { value: K.rgb(theme.hot) } };
       K.tintShared(shared, theme);
       const city = { ...shared, uPower: { value: 1 } }, home = this.home = { ...shared, uPower: { value: 0 } };
@@ -141,6 +148,7 @@
         const front = Math.cos(a * Math.PI / 180) > 0.45, r = (front ? 92 : 50) + ring * 15 + rnd() * 9, w = 5 + rnd() * 5;
         put(scenery.far(w, 6 + ring * 5 + rnd() * rnd() * 24).map(p => { p.g.scale(1, 1, 2.4); return p; }), Math.sin(a * Math.PI / 180) * r, Math.cos(a * Math.PI / 180) * r);
       }
+      yield;
       put([ROAD - 3.04, ROAD + 3.04].map(z => ({ g: new T.BoxGeometry(240, 0.14, 0.26).translate(0, 0.07, z), c: 'stone' })));
       // Left on site: steel beams and traffic cones
       const yard = kit();
@@ -149,6 +157,7 @@
       put(yard.parts); solid(all, city);
       const base = kit(); base.box(3, 0.5, 3, 'stone', MAST[0], 0, MAST[1]); lattice(base, [MAST[0], 0.5, MAST[1]], JIB - 0.5, 1.3, 'y', crane); solid(K.compile(base.parts, pal), city);
 
+      yield;
       const ground = new T.Mesh(new T.PlaneGeometry(500, 500).rotateX(-Math.PI / 2), K.cutMaterial(city, { ground: theme.ground, mirror: this.mirror }));
       const road = new T.Mesh(new T.PlaneGeometry(500, 5.8).rotateX(-Math.PI / 2).translate(0, 0.02, ROAD), K.cutMaterial(city, { ground: theme.road, mirror: this.mirror, road: [ROAD, 2.9] }));
       ground.receiveShadow = road.receiveShadow = true; this.scene.add(ground, road); this.flat = [ground, road];
@@ -167,6 +176,7 @@
       for (let i = 0; i < sling.length; i += 6) { const a = new T.Vector3(...sling.slice(i, i + 3)), b = new T.Vector3(...sling.slice(i + 3, i + 6)), d = b.clone().sub(a), o = new T.Mesh(new T.CylinderGeometry(0.028, 0.028, d.length(), 5), metal); o.position.copy(a).add(b).multiplyScalar(0.5); o.quaternion.setFromUnitVectors(up, d.normalize()); slingMesh.add(o); }
       this.sling = slingMesh; this.scene.add(this.cable, this.hook, this.sling);
 
+      yield;
       // The floors themselves, and the blueprint they are lowered into
       const plan = []; let y = 0;
       this.floors = pieces().map((p, i, list) => {
@@ -189,17 +199,20 @@
       this.sign = new T.Group(); this.sign.position.set(0, 0.35, 0.62); this.floors[this.floors.length - 1].g.add(this.sign);
       this.text = text; document.fonts?.load('800 40px Archivo').then(() => this.write());
 
+      yield; CAR.studio(this.renderer); yield; CAR.shapes(); yield;
       const lineMat = this.lineMat = K.lineMaterial({ ...shared, uCut: { value: 999 } }, K.rgb(theme.line));
       this.car = CAR.build(city, theme, CAR.studio(this.renderer), lineMat, true); this.car.lines.visible = false; this.car.position.z = ROAD + 1.2; this.scene.add(this.car);
-      K.nearFirst(this); this.leap = new Leap(this.car, rnd); this.scene.add(this.leap.group);
+      yield; K.nearFirst(this); this.leap = new Leap(this.car, rnd); this.scene.add(this.leap.group);
+      yield;
       this.contacts = new Contacts(ways, { from: new T.Vector3(BOOT[0] + 0.42, 0.86, BOOT[1]), wait: new T.Vector3(BOOT[0] - 0.75, 3.15, BOOT[1]), room: this.floors[FLOORS], wall: -D / 2 + 0.475, env: this.env, shared, title: window.PORTFOLIO?.boardTitle || 'Contact', name: window.PORTFOLIO?.name || 'Dev' });
       this.scene.add(this.contacts.group);
+      yield;
       // By day the lamps are there but off.
       this.glow = [K.halos(lamps, city, '#ffffff', 3.2), K.pools(lamps, city, '#ffffff', 3.6)]; this.scene.add(...this.glow);
       this.lamps = lamps.map(([x, ly, z]) => { const l = new T.PointLight('#ffffff', 0, 13, 1.7); l.position.set(x, ly - 0.3, z); this.scene.add(l); return l; });
       this.door = new T.PointLight('#ffffff', 0, 16, 1.5); this.door.position.set(0, 2, D / 2 + 2.4); this.scene.add(this.door);
       this.sun = K.makeSun(this.scene, K.small() ? 1024 : 2048, 30, theme.light); this.sun.position.set(-20, 34, 32);
-      this.time = 0; this.tint(theme); this.resize(); K.prepare(this, [this.contacts.group, this.leap.group]);
+      this.time = 0; this.tint(theme); yield; this.resize(); yield; K.prepare(this, [this.contacts.group, this.leap.group]);
     }
 
     recolour(theme) { K.tintShared(this.shared, theme); K.recolour(this, theme, theme.wet || 0); this.tint(theme); }

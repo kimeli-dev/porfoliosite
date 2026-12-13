@@ -20,6 +20,7 @@
       root.classList.add('flat', 'calm'); plain = calm = true;
     }
     if (plain) return null;
+    scenes[name].finish?.(); // the closing scene may still be half built
     if (scenes[name].theme !== THEME) scenes[name].recolour(THEME);
     return scenes[name];
   };
@@ -73,7 +74,7 @@
     steady = load.touch ? stage.offsetHeight : 0; const size = [innerWidth, steady || innerHeight, panel.clientWidth, panel.clientHeight].join();
     if (size !== last) { last = size; refit(); }
   };
-  const refit = () => { fitNames(); shatter?.set(); draft?.set(); arrange(); for (const k in scenes) scenes[k]?.resize(); setTitle(); fitCards(); };
+  const refit = () => { fitNames(); shatter?.set(); draft?.set(); arrange(); for (const k in scenes) if (!scenes[k]?.steps) scenes[k]?.resize(); setTitle(); fitCards(); };
   // On a small screen each app card takes the space between the menu and the project's name, and no more.
   const fitCards = () => {
     const short = upright() || innerHeight <= 500, tight = upright() && panel.clientHeight < 280; root.classList.toggle('fitted', short); root.classList.toggle('tight', tight);
@@ -117,7 +118,7 @@
   // The ways to get in touch lie over their blocks in the closing scene. Before they have landed, reaching one by keyboard scrolls there.
   const ways = $('.ways');
   WAYS.forEach(({ el }, i) => {
-    const hover = on => { if (scenes.site) scenes.site.contacts.items[i].hover = on; };
+    const hover = on => { const c = scenes.site?.contacts; if (c) c.items[i].hover = on; };
     el.addEventListener('pointerenter', () => hover(true)); el.addEventListener('pointerleave', () => hover(false));
     el.addEventListener('focus', () => {
       if (!el.matches(':focus-visible')) return;
@@ -360,7 +361,7 @@
   try { mode.classList.toggle('new', !localStorage.getItem('mode')); } catch { /* private browsing */ }
 
   // Get the rest ready while nothing else is happening: scenes further down, and the colours not in use.
-  let warming, trial = [.2, .6, .83, .9, 1.1, 1.5, 1.9, 0].map(t => t / Site.at(1));
+  let warming, airing = false, trial = [.2, .6, .83, .9, 1.1, 1.5, 1.9, 0].map(t => t / Site.at(1));
   const idle = window.requestIdleCallback || (f => setTimeout(f, 1));
   // Building a scene can hold everything up for a moment, so that is kept for when the car is out of sight.
   const driving = () => !calm && scenes.street?.ready && p < .4 && seen(stage.getBoundingClientRect()) && Math.abs(scenes.street.car.position.x) < scenes.street.half + 7;
@@ -369,9 +370,16 @@
     warming = setTimeout(() => idle(() => {
       if (plain) return;
       const all = Object.values(scenes);
-      if (performance.now() - moved < 400 || turning || driving() || all.some(s => s && !s.ready)) return warmUp();
+      if (performance.now() - moved < 400 || turning || driving()) return warmUp();
+      if (scenes.site?.steps) { scenes.site.step(); return warmUp(30); }
+      if (all.some(s => s && !s.ready)) return warmUp();
       if (p < .57 && scenes.street?.alone) { scenes.street.second().then(() => warmUp(60)); return; } // the other car, in time for its turn
       const late = Object.keys(scenes).find(k => !scenes[k] || scenes[k].theme !== THEME);
+      if (late === 'site' && !scenes.site) {
+        // Its shaders are compiled in the background first, then it is built step by step.
+        const gl = SCENE.kit.makeRenderer($('#site'), SCENE.kit.small() ? 1024 : 2048); if (airing) return;
+        airing = true; CAR.warm(gl, THEME).then(() => { if (!scenes.site) scenes.site = recipes.site($('#site')); warmUp(30); }); return;
+      }
       if (late) { need(late); return warmUp(); }
       // Play through the closing scene once, a picture at a time. The first time is always the slowest, and this way nobody sees it.
       if (seen(plot.getBoundingClientRect())) trial = []; else if (trial.length && !calm) { scenes.site.update(trial.shift(), 0); return warmUp(40); }

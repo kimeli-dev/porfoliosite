@@ -449,12 +449,21 @@
       add(new T.TorusGeometry(R, .0042, 14, 72), mats.alloy, badge).position.z = .001;
       const tag = document.createElement('canvas'); tag.width = 256; tag.height = 60;
       const c = tag.getContext('2d'); c.fillStyle = '#e9ecf5'; c.fillRect(0, 0, 256, 60); c.fillStyle = '#10101c'; c.font = '800 46px Archivo, Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('DEV 001', 128, 33);
-      // Thousands of rays look for the front of the car, so they only get to see the nose: testing the whole body took two seconds.
-      const nose = new T.Mesh(new T.BufferGeometry(), target.material), hide = target.geometry, spots = hide.attributes.position, near = i => spots.getX(i) > 1.7 && spots.getZ(i) > -.04 && Math.abs(spots.getY(i) - KIDNEY.y) < KIDNEY.h + .12, tris = [];
-      for (let i = 0; i < hide.index.count; i += 3) { const t = [0, 1, 2].map(k => hide.index.getX(i + k)); if (t.some(near)) tris.push(...t); }
-      nose.geometry.setAttribute('position', spots); nose.geometry.setIndex(tris);
-      const met = new Map(); // both sides ask for the same spots
-      const face = (y, z) => { const key = y * 1e4 + z; if (!met.has(key)) { ray.set(new T.Vector3(4, y, z), new T.Vector3(-1, 0, 0)); met.set(key, ray.intersectObject(nose)[0]?.point.x ?? 2.3); } return met.get(key); };
+      // How far forward the nose is at (y, z). The grille asks hundreds of times, so its triangles are sorted by height first; sending rays at the whole body took two seconds.
+      const spots = body.g.attributes.position, order = body.g.index, rows = new Map(), row = y => Math.floor(y * 100);
+      for (let i = 0; i < order.count; i += 3) {
+        const t = [0, 1, 2].map(n => { const a = order.getX(i + n); return [spots.getX(a), spots.getY(a), spots.getZ(a)]; }); if (Math.max(t[0][0], t[1][0], t[2][0]) < 1.7) continue;
+        const low = row(Math.min(t[0][1], t[1][1], t[2][1])), high = row(Math.max(t[0][1], t[1][1], t[2][1])); for (let r = low; r <= high; r++) { if (!rows.has(r)) rows.set(r, []); rows.get(r).push(t); }
+      }
+      const face = (y, z) => {
+        let best = -1;
+        for (const [a, b, c] of rows.get(row(y)) || []) {
+          const d = (b[2] - a[2]) * (c[1] - a[1]) - (c[2] - a[2]) * (b[1] - a[1]); if (!d) continue;
+          const v = ((z - a[2]) * (c[1] - a[1]) - (c[2] - a[2]) * (y - a[1])) / d, w = ((b[2] - a[2]) * (y - a[1]) - (z - a[2]) * (b[1] - a[1])) / d;
+          if (v >= -1e-6 && w >= -1e-6 && v + w <= 1 + 1e-6) best = Math.max(best, a[0] + v * (b[0] - a[0]) + w * (c[0] - a[0]));
+        }
+        return best < 0 ? 2.3 : best;
+      };
       mats.chrome = make({ color: 0xe9ecf4, metalness: 1, roughness: .09, envMapIntensity: 1.6 }); mats.vane = make({ color: 0x2a2c34, metalness: .7, roughness: .3, side: T.DoubleSide });
       const halo = new T.MeshBasicMaterial({ color: '#dfe9ff' }); kidneys(mats, add, face, halo);
       const plate = new T.CanvasTexture(tag); plate.colorSpace = T.SRGBColorSpace;

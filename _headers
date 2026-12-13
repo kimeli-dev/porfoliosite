@@ -1,0 +1,6 @@
+# Netlify: browsers keep the font and three.js, so that a second visit doesn't fetch them again.
+# If you rebuild vendor/three.min.js, give it a new name in index.html.
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+/vendor/*
+  Cache-Control: public, max-age=2592000

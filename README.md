@@ -39,7 +39,7 @@ spinning coins, go in `alive` in the same file.
 
 The button in the corner switches between `theme` (dark) and `lightTheme` in `content.js`, and remembers the choice.
 The themes are `indigo`, `daylight`, `noon`, `harbour` and `rose`. To preview one without editing,
-add `?theme=rose` to the address. New themes go in `js/themes.js`, where `car` sets the car's paint.
+add `?theme=rose` to the address. New themes go in `js/themes.js`, where `car` sets the 911's paint and `spyder` the open car's (yellow if you leave it out).
 
 ### If you change the name
 
@@ -53,9 +53,9 @@ previews read those.
 | `content.js` | All the words, projects and links |
 | `js/themes.js` | Colour themes |
 | `js/buildings.js` | The 3D building library |
-| `js/car911.js` | The car in the opening scene, modelled on the Porsche 911. The name and shape belong to Porsche AG |
+| `js/car911.js` | The two cars that take turns in the opening scene, modelled on the Porsche 911 and, without a roof and with doors that swing up, the 918 Spyder. The names and shapes belong to Porsche AG |
 | `js/logos.js` | The logo and colour of each tool in the stack. A tool that is not in it gets its first letters |
-| `js/cockpit.js` | The inside of that car: seats, wheel, and the dashboard screen that leads to the projects |
+| `js/cockpit.js` | The inside of those cars: seats, wheel, and the dashboard screen that leads to the projects |
 | `js/car.js` | The car in the closing scene, a BMW-style coupe, and the parts both cars share. BMW's name and roundel belong to BMW AG |
 | `js/scene.js` | The street and the project panel |
 | `js/site.js` | The last scene, where a crane builds on the empty plot |
