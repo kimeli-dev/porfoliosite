@@ -92,12 +92,12 @@ window.PORTFOLIO = {
       name: 'Spending Tracker',
       building: 'bank',
       kind: 'Web dashboard',
-      summary: 'Puts M-Pesa, Equity and I&M spending in one place.',
+      summary: 'Paste in your payment messages. It picks out each amount and date, then sorts the spending by category.',
       stack: ['JavaScript', 'Node.js', 'Express'],
       role: 'solo project',
       screen: {
         type: 'split', title: 'This month', big: 'KES 18,450',
-        rows: [{ text: 'M-Pesa', amount: '9,200', value: 1 }, { text: 'Equity', amount: '5,750', value: 0.63 }, { text: 'I&M', amount: '3,500', value: 0.38 }],
+        rows: [{ text: 'Food', amount: '9,200', value: 1 }, { text: 'Bills', amount: '5,750', value: 0.63 }, { text: 'Transport', amount: '3,500', value: 0.38 }],
         trend: [11, 14, 12, 17, 15, 18.4, 16.5], trendText: 'Dashed: next month’s forecast'
       },
       links: []
@@ -133,8 +133,9 @@ window.PORTFOLIO = {
 
   stackTitle: 'What I build with',
 
-  // The closing scene: a crane builds this on an empty plot. The words go on the roof.
-  plotSign: 'Your project',
+  // The closing scene: a crane builds on an empty plot. This goes on the roof in lights, and then the car jumps in.
+  // One short word works best.
+  plotSign: 'BUILT',
   // Three short lines that appear as it goes up.
   plotStory: ['First, a plan.', 'Then it goes up, piece by piece.', 'Lights on. It’s yours.'],
 

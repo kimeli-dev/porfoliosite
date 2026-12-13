@@ -1,7 +1,8 @@
 # Project street
 
 A portfolio where every project is a building. Scrolling takes the street from solid,
-to blueprint, to particles, and the particles rebuild into each project.
+to blueprint and back, then the car pulls up, its door opens and the dashboard screen
+lists the projects. One more scroll takes you into that screen, where they fill the window.
 
 Open `index.html` in a browser. There is nothing to install or build.
 
@@ -53,9 +54,12 @@ previews read those.
 | `js/themes.js` | Colour themes |
 | `js/buildings.js` | The 3D building library |
 | `js/car911.js` | The car in the opening scene, modelled on the Porsche 911. The name and shape belong to Porsche AG |
+| `js/logos.js` | The logo and colour of each tool in the stack. A tool that is not in it gets its first letters |
+| `js/cockpit.js` | The inside of that car: seats, wheel, and the dashboard screen that leads to the projects |
 | `js/car.js` | The car in the closing scene, a BMW-style coupe, and the parts both cars share. BMW's name and roundel belong to BMW AG |
 | `js/scene.js` | The street and the project panel |
 | `js/site.js` | The last scene, where a crane builds on the empty plot |
+| `js/leap.js` | The light that drops from the sign, and the car's jump towards the camera |
 | `js/contacts.js` | The contact cubes: packed in the boot of the car, then round the building and onto the screen in the top room |
 | `js/computer.js` | The computer in the top room: the screen with its terminal, the tower, the keyboard |
 | `js/glass.js` | The frosted glass lettering |

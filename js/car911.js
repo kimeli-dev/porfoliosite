@@ -75,7 +75,14 @@
   const slats = `
       vec2 gr = grille(m); float open = step(.8, m.y) * fill(gr.x, px), slat = open * smoothstep(.3, .45, gr.y);
       trim = max(trim, open); chrome = max(chrome, slat * .3);`;
+  /* With a cabin inside, the car comes apart: uPart 1 is the body without the driver's door and with the cabin hollowed out,
+     2 is the door alone and 3 the lining seen from inside. 0 is the whole car. */
   const body = `
+      if (uPart > .5) {
+        float y = m.y, hinge = .74 - .07 * smoothstep(.3, .85, y), latch = -.5 - .05 * smoothstep(.35, .86, y) + .2 * (1. - smoothstep(.25, .52, y));
+        float door = step(0., m.z) * step(.66, az) * step(.255, y) * step(y, .95) * step(latch, m.x) * step(m.x, hinge), hollow = step(.6, y) * step(az, .7) * step(-1.4, m.x) * step(m.x, .72);
+        if (uPart > 1.5 && uPart < 2.5 ? door < .5 : max(door, hollow) > .5) discard;
+      }
       for (int i = 0; i < 2; i++) { float ax = i == 0 ? ${AXLES[0].toFixed(3)} : ${AXLES[1].toFixed(3)}; if (az > .5 && length(m.xy - vec2(ax, ${TYRE})) < ${ARCH}) discard; }
       float side = step(.68, az), front = step(1.7, m.x), back = step(m.x, -1.9);
       float gap = 1. - smoothstep(.0016, .0022 + px * .6, seams(m)); gap *= 1. - .45 * smoothstep(.006, .03, px);
@@ -104,7 +111,8 @@
       glow += uLamp * strip * 3.2; trim = max(trim, strip);
 
       // Headlamps: a clear round lens in a thin ring, with four points of light around the projector
-      float le = lampEdge(m);
+      if (uPart > 2.5) { trim = glass = chrome = 0.; paint = diffuseColor.rgb; glow = vec3(0.); }
+      float le = uPart > 2.5 ? 9. : lampEdge(m);
       if (le < .12) {
         vec2 q = lamp(m).xy; float p2 = px * 9., r = length(q), lens = 1. - smoothstep(0., p2, le), rim = lens * smoothstep(-.075 - p2, -.075, le);
         glass = max(glass, lens); chrome = max(chrome, rim * .85); trim = max(trim, (1. - smoothstep(.0, .035 + p2, abs(le - .02))) * (1. - lens));
@@ -112,7 +120,7 @@
         float bulb = length(q), ring = 1. - smoothstep(.0, p2 + .02, abs(bulb - .25) - .02);
         glow += uLamp * lens * (1. - rim) * (dots * 4. + (1. - smoothstep(.08, .2, bulb)) * 3.4 + ring * .5 + exp(-max(rbox(c, vec2(.17, .115), .07), 0.) * 9.) * .22 + .05);
       }`;
-  const cabin = `
+  const cabinMarks = `
       px += fwidth(v);
       // Windscreen, the long side window that narrows to a point over the rear wheel, and the rear screen
       float screen = smoothstep(.53, .53 + px, v) * smoothstep(.36 - .12 * az, .36 - .12 * az + px, m.x);
@@ -122,6 +130,11 @@
       float edge = smoothstep(low - .03, low - .03 + px, v) * (1. - smoothstep(top + .028, top + .028 + px, v)) * smoothstep(-1.17, -1.17 + px, m.x) * (1. - smoothstep(.82, .82 + px, m.x));
       float post = side * (1. - smoothstep(.022, .022 + px, abs(m.x + .5 + (m.y - .95) * .3)));
       glass = max(max(screen, rear), side); trim = max(edge - side, post); paint *= 1. - .85 * (1. - smoothstep(0., .014, v));
+      if (uPart > .5) {
+        float door = step(0., m.z) * step(v, top + .028) * step(-.5 - (m.y - .95) * .3, m.x) * step(m.x, .78);
+        if (uPart > 1.5 && uPart < 2.5 ? door < .5 : door > .5) discard;
+        if (uPart > 2.5) { if (max(max(screen, rear), side * (1. - post)) > .5) discard; trim = glass = 0.; paint = diffuseColor.rgb; }
+      }
       ${slats}
       if (glass > 0.) {
         // Look through the glass: seats, steering wheel and a line of light along the dashboard
@@ -133,7 +146,7 @@
           if (abs(ray.x) > .25 && t > 0. && t < 2.6) { vec3 q = m + ray * t; float s = fill(min(rbox(vec2(q.z - z0, q.y - .8), vec2(.2, .23), .09), rbox(vec2(q.z - z0, q.y - 1.06), vec2(.1, .06), .04)), .012); if (s > .5 && t < far) { far = t; cabinLight = vec3(.034, .027, .028) * smoothstep(.5, 1.25, q.y); } }
         }
         float t = (.58 - m.x) / ray.x; if (t > 0. && t < far) { vec3 q = m + ray * t; cabinLight += vec3(.25, .4, 1.) * (1. - smoothstep(.004, .016, abs(q.y - .9))) * step(abs(q.z), .6) * .3 * uNight; }
-        t = (.42 - m.x) / ray.x; if (t > 0. && t < far) { vec3 q = m + ray * t; cabinLight += vec3(.03) * (1. - smoothstep(.014, .024, abs(length(q.yz - vec2(.9, -.34)) - .15))); }
+        t = (.42 - m.x) / ray.x; if (t > 0. && t < far) { vec3 q = m + ray * t; cabinLight += vec3(.03) * (1. - smoothstep(.014, .024, abs(length(q.yz - vec2(.9, .34)) - .15))); }
         glow += cabinLight * glass * (1. - post);
       }`;
   const own = { tools, pressed: body, key: 'car911-' };
@@ -151,22 +164,49 @@
     const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t;
   }
 
+  // Where a rounded rectangle of 2 by 2 has its edge, in the direction `a`. The higher n, the squarer.
+  const round = (a, n) => { const f = v => Math.sign(v) * Math.pow(Math.abs(v), 2 / n); return [f(Math.cos(a)), f(Math.sin(a))]; };
+  // Mirror glass, facing the tail, with the picture the right way round for a mirror. aEdge runs from 0 in the middle to 1 at the rim.
+  function looking(w, h, n, slant = 0) {
+    const pos = [0, 0, 0], uv = [.5, .5], edge = [0], nor = [-1, 0, 0], index = [], N = 72;
+    for (let i = 0; i < N; i++) { const [z, y] = round(i / N * Math.PI * 2, n); pos.push(0, y * h / 2 * (1 + slant * z), z * w / 2); uv.push(.5 - z / 2, .5 + y / 2); edge.push(1); nor.push(-1, 0, 0); index.push(0, i + 1, (i + 1) % N + 1); }
+    const g = new T.BufferGeometry(); for (const [k, v, s] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['aEdge', edge, 1]]) g.setAttribute(k, new T.BufferAttribute(new Float32Array(v), s));
+    g.setIndex(index); return g;
+  }
+  /* The housing of a door mirror: a soft rectangle at the back, drawn out to a rounded nose that is swept towards the door.
+     `s` is the side of the car, and a0 to a1 the part of the way round, so that cap and base can have their own colour. */
+  const POD = { w: .108, h: .058, long: .165, n: 2.9, slant: .13 };
+  function podAt(s, t, a, grow = 1) {
+    const k = Math.pow(1 - Math.pow(t, 2.5), .56) * grow, [c, y] = round(a, POD.n - t * .9);
+    return [t * POD.long * (1 - .2 * Math.max(0, c)) - .012 * c * (1 - t), y * k * POD.h * (1 + POD.slant * c) + t * t * .006, s * (c * k * POD.w - t * t * .022)];
+  }
+  function pod(s, a0, a1) {
+    const pos = [], index = [], R = 26, C = 44;
+    for (let i = 0; i <= R; i++) for (let j = 0; j <= C; j++) pos.push(...podAt(s, Math.sin(i / R * Math.PI / 2), a0 + (a1 - a0) * j / C));
+    for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) { const a = i * (C + 1) + j, b = a + C + 1; s > 0 ? index.push(a, a + 1, b, b, a + 1, b + 1) : index.push(a, b, a + 1, b, b + 1, a + 1); }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new T.BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setIndex(index); g.computeVertexNormals(); return g;
+  }
+
   let shapes;
   window.CAR911 = {
+    looking,
     shapes: () => shapes = shapes || { body: P.skin(bodySection, TAIL, NOSE, 130, 52, true), cabin: P.skin(cabinSection, -2.16, 1.02, 90, 36, false) },
-    // The same arguments and the same controls as CAR.build.
-    build(u, theme, env, lineMat) {
+    /* The same arguments and the same controls as CAR.build. With `cabin` there is also an inside (js/cockpit.js):
+       car.enter(true) shows it, car.door(0 to 1) opens the driver's door and car.inside has the screens. */
+    build(u, theme, env, lineMat, cabin) {
       const car = new T.Group(), shell = new T.Group(); car.add(shell); shell.scale.setScalar(SCALE);
-      const night = { value: 1 }, make = (o, marks) => P.material({ envMap: env, envMapIntensity: 1.25, ...o }, u, marks, marks && { uLamp: { value: new T.Color('#eaf1ff') }, uNight: night, uPart: { value: 0 } }, own);
+      const night = { value: 1 }, split = { value: 0 }, make = (o, marks, part = split) => P.material({ envMap: env, envMapIntensity: 1.25, ...o }, u, marks, marks && { uLamp: { value: new T.Color('#eaf1ff') }, uNight: night, uPart: part }, own);
       const paint = { color: theme.car || theme.accent, metalness: .6, roughness: .33, clearcoat: 1, clearcoatRoughness: .025 };
       const mats = {
         rubber: make({ color: 0x0c0c0e, roughness: .86 }), alloy: make({ color: 0xdfe2ea, metalness: .95, roughness: .24 }), gun: make({ color: 0x23242b, metalness: .8, roughness: .34 }),
         dark: make({ color: 0x08080a, roughness: .55, side: T.DoubleSide }), steel: make({ color: 0x9a9ca4, metalness: 1, roughness: .34 }), gloss: make({ color: 0x07070a, roughness: .2, clearcoat: 1 }), well: make({ color: 0x030304, roughness: 1, side: T.DoubleSide, envMapIntensity: .05 }),
         caliper: make({ color: theme.caliper || '#1f63ff', roughness: .35, clearcoat: 1 }), paint: make(paint), pipe: make({ color: 0x8d9099, metalness: 1, roughness: .22, side: T.DoubleSide }), badge: make({ map: crest(), roughness: .25, clearcoat: 1 })
       };
-      const { body: hull, cabin: top } = CAR911.shapes(), coats = [mats.paint, make(paint, body), make(paint, cabin)];
+      const { body: hull, cabin: top } = CAR911.shapes(), coats = [mats.paint, make(paint, body), make(paint, cabinMarks)];
       const add = (g, m, into = shell) => { const o = new T.Mesh(g, m); into.add(o); return o; };
       add(hull.g, coats[1]); add(top.g, coats[2]);
+      // Everything fixed to the driver's door goes in `door`, which keeps the car's own measurements but turns about the hinge.
+      const hinge = new T.Group(), door = new T.Group(); hinge.position.set(.68, 0, .83); door.position.set(-.68, 0, -.83); hinge.add(door); shell.add(hinge);
 
       // Lay something flat on the bodywork, wherever the ray from `from` along `way` meets it.
       const target = new T.Mesh(hull.g, new T.MeshBasicMaterial({ side: T.DoubleSide })), ray = new T.Raycaster();
@@ -189,14 +229,19 @@
       }
       add(new T.BoxGeometry(1.75, .05, 1.46).translate(.02, .19, 0), mats.dark); add(new T.BoxGeometry(.85, .06, .9).translate(1.5, .19, 0), mats.dark); add(new T.BoxGeometry(.85, .06, .9).translate(-1.55, .25, 0), mats.dark);
 
-      // Teardrop door mirrors on a slim foot
+      // Door mirrors: a painted cap over a black base, a strip of indicator light round the outside, and the glass set back in its frame
+      const amber = make({ color: 0x3a1a06, roughness: .25, clearcoat: 1, emissive: '#ff7a12', emissiveIntensity: 0 }), polished = make({ color: 0x8c92ad, metalness: 1, roughness: .07, envMapIntensity: 1.1 });
+      car.mirrors = [];
       for (const s of [-1, 1]) {
-        const g = new T.SphereGeometry(1, 30, 20), q = g.attributes.position;
-        for (let i = 0; i < q.count; i++) { const k = q.getX(i); if (k > 0) q.setX(i, k * 1.35); } // drawn out towards the front
-        g.computeVertexNormals();
-        add(g.clone().scale(.06, .05, .1).translate(.585, .985, s * .895), mats.paint); add(g.scale(.061, .02, .094).translate(.585, .948, s * .893), mats.gloss);
-        add(new T.CircleGeometry(1, 28).scale(.088, .042, 1).rotateY(-Math.PI / 2).translate(.528, .985, s * .895), mats.steel);
-        add(new T.BoxGeometry(.05, .014, .17).rotateX(s * -.42).translate(.6, .915, s * .815), mats.gloss);
+        const on = s > 0 ? door : shell, X = .53, Y = .99, Z = s * .905, put = (g, m) => add(g.translate(X, Y, Z), m, on), way = points => new T.CatmullRomCurve3(points.map(p => new T.Vector3(...p)));
+        const seam = -.32, turn = Math.PI * 2, rim = Array.from({ length: 48 }, (_, i) => podAt(s, 0, i / 48 * turn, .985));
+        put(pod(s, seam, Math.PI - seam), mats.paint); put(pod(s, Math.PI - seam, turn + seam), mats.gloss);
+        put(new T.TubeGeometry(new T.CatmullRomCurve3(rim.map(p => new T.Vector3(...p)), true), 120, .0052, 8, true), mats.gloss);
+        put(new T.TubeGeometry(way(Array.from({ length: 16 }, (_, i) => podAt(s, .06 + i / 15 * .82, seam * .8, 1.012))), 40, .0036, 8), amber);
+        // The foot: one slim arm that widens towards the door
+        add(new T.TubeGeometry(way([[0, .872, s * .775], [0, .9, s * .81], [0, .925, s * .85], [0, .95, s * .885]]), 24, .0115, 12).scale(2.5, 1, 1).translate(.6 - 0, 0, 0), mats.gloss, on);
+        const glass = add(looking(POD.w * 1.9, POD.h * 1.88, POD.n, s * POD.slant), polished, on); glass.position.set(X - .001, Y, Z); glass.rotation.y = s * .1;
+        car.mirrors.push({ glass, wide: 512, high: 272, fov: 23, turn: 0 });
         // Splitter, side blade, oval exhaust and windscreen wiper
         add(new T.BoxGeometry(1.66, .022, .07).translate(.02, .15, s * .845), mats.gloss);
         add(new T.CylinderGeometry(.05, .05, .16, 32, 1, true).rotateZ(Math.PI / 2).scale(1, .82, 1.45).translate(-2.14, .36, s * .34), mats.pipe);
@@ -223,10 +268,32 @@
 
       P.headlights(car, 3.05, 1.05, .95);
       shell.traverse(o => { if (o.isMesh) o.castShadow = true; });
+      if (cabin) {
+        const skins = new T.Group(), lining = { color: 0x24252f, roughness: .85, clearcoat: .01, envMapIntensity: .35, side: T.BackSide }, three = { value: 3 }, two = { value: 2 };
+        // (the markings need a trace of clearcoat, or their shader does not compile)
+        const inside = car.inside = COCKPIT.build(make, mats, skins, mats.badge); shell.add(inside.room); door.add(skins);
+        add(hull.g, make(lining, body, three), inside.room); add(top.g, make(lining, cabinMarks, three), inside.room);
+        for (const [g, marks] of [[hull.g, body], [top.g, cabinMarks]]) { const m = make(paint, marks, two); coats.push(m); add(g, m, skins); }
+        // The frame round the windscreen, seen from inside: up one pillar, along the roof and down the other
+        const half = [];
+        for (let i = 0; i <= 8; i++) { const x = .98 - i * .07, [, , , a, b] = cabinSection(x); half.push([x, a[1] * .55 + b[1] * .45 - .01, a[0] * .55 + b[0] * .45 - .012]); }
+        for (const [x, i] of [[.3, 4], [.317, 5], [.338, 6]]) { const [z, y] = cabinSection(x)[i]; half.push([x, y - .014, z - (i === 4 ? .006 : 0)]); }
+        const frame = [...half, [.345, roof(.345) - .014, 0], ...half.slice().reverse().map(([x, y, z]) => [x, y, -z])].map(p => new T.Vector3(...p));
+        add(new T.TubeGeometry(new T.CatmullRomCurve3(frame, false, 'centripetal'), 120, .021, 10), mats.dark, inside.room);
+        car.mirrors.push({ glass: inside.mirror, wide: 640, high: 160, fov: 13, inside: true });
+        car.enter = on => { split.value = on ? 1 : 0; inside.room.visible = skins.visible = on; };
+        car.door = k => { hinge.rotation.y = k * 1.12; };
+        // A lamp under the door writes the name on the road. `k` is how bright.
+        const sign = COCKPIT.beam(PORTFOLIO.name); sign.position.set(-.3, .035, 1.17); shell.add(sign);
+        car.beam = k => { sign.visible = k > .003; sign.material.uniforms.uOn.value = k; };
+        car.beam(0);
+        car.enter(false);
+      }
       car.shell = shell;
       car.recolour = theme => { night.value = theme.dark ? 1 : .8; car.brightness(theme.dark ? 1 : .6); mats.caliper.color.set(theme.caliper || '#1f63ff'); for (const m of coats) m.color.set(theme.car || theme.accent); };
       car.roll = d => { for (const w of wheels) w.rotation.z -= w.userData.way * d / (TYRE * SCALE); };
       car.steer = a => { for (const h of car.steering) h.rotation.y = (h.position.z < 0 ? Math.PI : 0) + a; };
+      car.signal = k => { amber.emissiveIntensity = k * 3.2; };
       car.brightness = v => { for (const m of car.glare) m.uniforms.uOn.value = v; };
       car.recolour(theme); return car;
     }

@@ -1,16 +1,17 @@
 /* The closing scene: an empty plot for the visitor's own project. As you scroll, a crane lifts each floor
-   into place over the blueprint, the lights come on and the car pulls up outside. The camera comes round behind it
+   into place over the blueprint and the sign lights up. A streak of light drops from it to the road, where the car comes leaping at the camera (js/leap.js). As it lands the camera swings round behind it
    for the badge, and the boot opens on the ways to get in touch. They float out, wind up round the building with the camera
    behind them, and go in through the open front of the top room to take their places on the screen of its computer (js/contacts.js, js/computer.js).
-   Everything is worked out from the scroll position alone, so it also runs backwards. */
+   Scrolling tells the story up to the lit sign, which is the end of the page. From the leap on it plays by itself.
+   Everything is worked out from one number, the time in the story, so it also runs backwards. */
 (function () {
   const T = THREE, { clamp, span, ease, kit: K } = SCENE, { scenery, kit } = BUILDINGS;
   const W = 9, D = 6.6, LOBBY = 2.9, FLOOR = 2.25, FLOORS = 6, ROOM = 3.4; // ROOM is the height of the top floor
   const MAST = [-10, -6], JIB = 29, YARD = [-13.5, 5.5], ROAD = 9.2;
-  const BUILD = [0.03, 0.62], LIGHTS = [0.63, 0.75], DRIVE = [0.68, 0.96], SHINE = [1.0, 1.06, 1.17, 1.24], OPEN = [1.16, 1.27], SHUT = [1.54, 1.64], RISE = [1.24, 1.37], LAUNCH = 1.43, END = 2.02;
+  const BUILD = [0.03, 0.62], LIGHTS = [0.63, 0.75], SIGN = [0.63, 0.7], SHINE = [1.0, 1.06, 1.17, 1.24], OPEN = [1.16, 1.27], SHUT = [1.54, 1.64], RISE = [1.24, 1.37], LAUNCH = 1.43, END = 2.02;
   const BOOT = [-0.26, 10.4]; // where the tail of the parked car is, x and z
-  // The camera takes its time here however fast the page is scrolled: from, to, seconds.
-  const PACE = [[1.0, 1.17, 1.5], [1.17, 1.43, 3], [1.43, 2.02, 7.5]];
+  // What plays by itself, from the lit sign to the top room: seconds, and how far the story is by then. It is slowest at the top of the leap.
+  const START = 0.712, PLAY = [[0, START], [0.4, 0.728], [1.2, 0.765], [1.6, 0.785], [2.15, 0.803], [2.7, 0.818], [3.6, 0.832], [4.5, 0.846], [5.2, 0.861], [5.75, 0.885], [6.7, 0.93], [7.8, 1.03], [8.8, 1.16], [10, 1.43], [10.8, 1.56], [12.7, 1.88], [13.8, END]], LONG = 13.8, play = CAR.curve(PLAY);
   /* One continuous flight: under the blueprint, past the crane's load, all the way round as the floors go up,
      over the roof for the sign, down to the street to meet the car, round to its boot, then up
      round the building behind the contacts and into the top room with them.
@@ -22,9 +23,16 @@
     [0.34, -184, 33, 14, 0, 8.5, 0, 42],
     [0.47, -250, 31, 23, 0, 12.5, 0, 42],
     [0.57, -294, 21, 36, 0, 17, 0, 45],
-    [0.67, -326, 38, 13, 0, 12.5, 1, 43],
-    [0.79, -350, 29, 1.6, -2.5, 6.5, 5, 46],
-    [0.89, -372, 22, 2.2, 0, 3.6, 7, 40],
+    [0.65, -334, 18, 20.5, 0, 19.8, 2, 46],  // the sign
+    [0.72, -340, 14.5, 17.6, -0.6, 20.6, 2, 46],  // close, and from below
+    [0.745, -346, 17.5, 16.5, -3, 17, 5, 48],  // over the edge after the light
+    [0.77, -343, 13.4, 5, -12, 4.5, 10, 46],
+    [0.79, -340, 11.6, 1.2, -13, 2.4, 10.4, 34],  // down on the road, looking along it: the headlamps come on at the far end
+    [0.81, -342, 11, 0.8, -13, 4.4, 10.4, 23],
+    [0.832, -348, 10.8, 0.7, -12, 4.6, 10.4, 23],  // slow now: the camera drifts across in front of it
+    [0.856, -336, 11.4, 0.75, -12, 4.6, 10.4, 23],  // it leaps at the camera: nose, lamps and everything underneath
+    [0.885, -332, 12.7, 1, -4, 1.4, 10.4, 40],  // it lands
+    [0.93, -380, 19.5, 1.5, 1, 1.4, 10.3, 41],  // and the camera swings round it
     [0.98, -390, 15.2, 2.1, 0.3, 1.5, 10.3, 36],  // behind the car
     [1.07, -370.7, 10.8, 1.42, -0.3, 1.28, 10.4, 20],  // the badge
     [1.15, -371.3, 10.85, 1.5, -0.3, 1.28, 10.4, 20],
@@ -177,13 +185,13 @@
       this.weld = new T.Group(); this.scene.add(this.weld);
       for (const s of [-1, 1]) { this.weld.add(new T.Mesh(new T.BoxGeometry(W + 0.7, 0.13, 0.13).translate(0, 0, s * (D / 2 + 0.3)), weld), new T.Mesh(new T.BoxGeometry(0.13, 0.13, D + 0.7).translate(s * (W / 2 + 0.3), 0, 0), weld)); }
 
-      // The sign on the roof
-      this.sign = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ transparent: true, side: T.DoubleSide, fog: false }));
-      this.sign.position.set(0, 1.36, 0.14); this.floors[this.floors.length - 1].g.add(this.sign);
+      // The sign on the roof, one solid letter at a time
+      this.sign = new T.Group(); this.sign.position.set(0, 0.35, 0.62); this.floors[this.floors.length - 1].g.add(this.sign);
       this.text = text; document.fonts?.load('800 40px Archivo').then(() => this.write());
 
       const lineMat = this.lineMat = K.lineMaterial({ ...shared, uCut: { value: 999 } }, K.rgb(theme.line));
       this.car = CAR.build(city, theme, CAR.studio(this.renderer), lineMat, true); this.car.lines.visible = false; this.car.position.z = ROAD + 1.2; this.scene.add(this.car);
+      this.leap = new Leap(this.car, rnd); this.scene.add(this.leap.group);
       this.contacts = new Contacts(ways, { from: new T.Vector3(BOOT[0] + 0.42, 0.86, BOOT[1]), wait: new T.Vector3(BOOT[0] - 0.75, 3.15, BOOT[1]), room: this.floors[FLOORS], wall: -D / 2 + 0.475, env: this.env, shared, title: window.PORTFOLIO?.boardTitle || 'Contact', name: window.PORTFOLIO?.name || 'Dev' });
       this.scene.add(this.contacts.group);
       // By day the lamps are there but off.
@@ -191,7 +199,7 @@
       this.lamps = lamps.map(([x, ly, z]) => { const l = new T.PointLight('#ffffff', 0, 13, 1.7); l.position.set(x, ly - 0.3, z); this.scene.add(l); return l; });
       this.door = new T.PointLight('#ffffff', 0, 16, 1.5); this.door.position.set(0, 2, D / 2 + 2.4); this.scene.add(this.door);
       this.sun = K.makeSun(this.scene, K.small() ? 1024 : 2048, 30, theme.light); this.sun.position.set(-20, 34, 32);
-      this.time = 0; this.at = null; this.tint(theme); this.resize(); K.prepare(this, [this.contacts.group]);
+      this.time = 0; this.tint(theme); this.resize(); K.prepare(this, [this.contacts.group, this.leap.group]);
     }
 
     recolour(theme) { K.tintShared(this.shared, theme); K.recolour(this, theme, theme.wet || 0); this.tint(theme); }
@@ -206,44 +214,61 @@
       weld.color.set(dark ? warm : theme.accent); weld.blending = dark ? T.AdditiveBlending : 1;
       for (const o of this.glow) { o.visible = dark; o.material.uniforms.uColor.value.set(warm); }
       for (const l of this.lamps) { l.color.set(warm); l.intensity = dark ? 30 : 0; }
-      this.door.color.set(warm); this.car.recolour(theme); this.contacts.tint(theme); this.write();
+      this.door.color.set(warm); this.car.recolour(theme); this.contacts.tint(theme); this.leap.tint(theme); this.write();
     }
 
-    // Neon lettering, drawn once on a small canvas.
+    // Lettering with depth: each letter is a lit face on a stack of darker copies. Letters are drawn once, on small canvases.
     write() {
-      const { text } = this, c = document.createElement('canvas'), g = c.getContext('2d'), font = '800 120px Archivo, "Arial Narrow", Arial, sans-serif';
-      g.font = font; c.width = Math.ceil(g.measureText(text).width) + 120; c.height = 220;
-      g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
-      const warm = this.theme.sign || this.theme.warm || '#ffffff';
-      g.shadowColor = warm; g.shadowBlur = this.theme.sign ? 0 : 42; g.fillStyle = warm; g.fillText(text, c.width / 2, 112); g.fillText(text, c.width / 2, 112);
-      g.shadowBlur = 12; g.fillStyle = this.theme.sign || (this.theme.dark ? '#fff6e6' : '#ffffff'); if (this.theme.sign) g.shadowBlur = 0; g.fillText(text, c.width / 2, 112);
-      const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8;
-      this.sign.material.map?.dispose(); this.sign.material.map = t; this.sign.material.needsUpdate = true;
-      const w = Math.min(9.6, 2.6 * c.width / c.height); this.sign.scale.set(w, w * c.height / c.width, 1);
+      const { text, theme } = this, font = '900 200px Archivo, "Arial Narrow", Arial, sans-serif', tint = theme.sign || theme.warm || '#ffffff', H = 2.35, K = H / 168, PAD = 56;
+      this.sign.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); }); this.sign.clear(); this.letters = [];
+      const probe = document.createElement('canvas').getContext('2d'); probe.font = font;
+      const gap = 14, wide = [...text].map(c => probe.measureText(c).width), total = wide.reduce((s, w) => s + w + gap, -gap), fit = Math.min(1, 8.4 / (total * K)); let x = -total / 2;
+      for (const [i, ch] of [...text].entries()) {
+        const w = wide[i], middle = x + w / 2; x += w + gap; if (!ch.trim()) continue;
+        const draw = paint => { const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = Math.ceil(w) + PAD * 2; c.height = 168 + PAD * 2; g.font = font; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round'; paint(g, c.width / 2, PAD + 156); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; };
+        const face = draw((g, a, b) => { g.fillStyle = '#fff'; g.fillText(ch, a, b); }), glow = draw((g, a, b) => { if (!theme.sign) { g.shadowColor = tint; g.shadowBlur = 44; g.fillStyle = tint; g.fillText(ch, a, b); g.shadowBlur = 20; g.fillText(ch, a, b); } g.shadowBlur = 0; g.fillStyle = theme.sign || '#fff6e6'; g.fillText(ch, a, b); g.lineWidth = 5; g.strokeStyle = theme.sign ? '#ffffff' : tint; g.globalAlpha = .55; g.strokeText(ch, a, b); });
+        const letter = new T.Group(), sheet = new T.PlaneGeometry((Math.ceil(w) + PAD * 2) * K * fit, (168 + PAD * 2) * K * fit).translate(0, H * fit / 2, 0); letter.position.x = middle * K * fit;
+        const edge = new T.MeshBasicMaterial({ map: face, alphaTest: .5, side: T.DoubleSide, color: new T.Color(tint).lerp(new T.Color(theme.night || theme.ink), theme.dark ? .62 : .45) }), dull = new T.MeshBasicMaterial({ map: face.clone(), alphaTest: .5, side: T.DoubleSide, color: new T.Color(theme.buildings.support) });
+        dull.map.needsUpdate = true;
+        for (let d = 1; d <= 9; d++) { const o = new T.Mesh(sheet, edge); o.position.z = -d * .045; letter.add(o); }
+        letter.add(new T.Mesh(sheet, dull)); const lit = new T.Mesh(sheet, new T.MeshBasicMaterial({ map: glow, transparent: true, depthWrite: false, side: T.DoubleSide, fog: false })); lit.position.z = .012; lit.renderOrder = 2; letter.add(lit);
+        this.sign.add(letter); this.letters.push({ letter, lit, edge, tone: edge.color.clone(), x: letter.position.x });
+      }
     }
 
     resize() {
       const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return;
       const ratio = this.renderer.getPixelRatio(); this.w = w; this.h = h;
       this.renderer.setSize(w, h, false); this.mirror.resize(w * ratio, h * ratio);
-      this.glow[0].material.uniforms.uScale.value = h * ratio; this.contacts.resize(h * ratio);
+      this.glow[0].material.uniforms.uScale.value = h * ratio; this.contacts.resize(h * ratio); this.leap.resize(h * ratio);
       this.camera.aspect = w / h; this.tall = w / h < 0.9;
       // Tall, narrow screens need the camera further back. Close to the car it stays where it is and uses a wider lens.
-      const far = this.tall ? 1.36 : clamp(1.72 / this.camera.aspect, 1, 1.5), near = t => ease(span(t, 0.82, 0.96)) * (1 - ease(span(t, 1.44, 1.56)));
+      const far = this.tall ? 1.36 : clamp(1.72 / this.camera.aspect, 1, 1.5), air = t => ease(span(t, 0.75, 0.785)) * (1 - ease(span(t, 0.885, 0.925))), near = t => Math.max(air(t), ease(span(t, 0.935, 0.98)) * (1 - ease(span(t, 1.44, 1.56))));
       // In the top room it steps back until the whole desk fits; on a phone that is out in front of the window.
-      const inside = t => ease(span(t, 1.8, 2)), back = this.tall ? 3.25 : (6.1 * Math.max(far, 1.72 / this.camera.aspect) - 2.7) / 3.3 * (this.still ? 1.16 : 1);
-      const fit = [0, 0, t => { const k = far + (1 - far) * near(t); return k + (back - k) * inside(t); }, 0, 0, 0, 0, t => 1 + ((this.tall ? 1.7 : far) - 1) * near(t)];
+      const inside = t => ease(span(t, 1.8, 2)), back = this.tall ? clamp(1.6 / this.camera.aspect, 2.2, 4.2) : (6.95 * Math.max(far, 1.72 / this.camera.aspect) - 2.7) / 3.3 * (this.still ? 1.16 : 1);
+      const fit = [0, 0, t => { const wide = this.tall ? 0.42 * (ease(span(t, 0.6, 0.65)) * (1 - ease(span(t, 0.94, 0.98)))) * (1 - air(t)) : 0, k = far + wide + (1 - far) * near(t); // room for the whole sign, and for the car side on
+         return k + (back - k) * inside(t); }, 0, 0, 0, 0, t => 1 + ((this.tall ? 1.7 : far) - 1) * near(t)];
       this.fly = [1, 2, 3, 4, 5, 6, 7].map(i => CAR.curve(FLIGHT.map(s => [s[0], s[i] * (fit[i] ? fit[i](s[0]) : 1)])));
     }
 
     // How far the story has come, from 0 to END, at a scroll position from 0 to 1.
     static at(scroll) { return scroll * END; }
-    // Moves on from one scroll position towards another, no faster than PACE allows.
-    static pace(from, to, dt) {
-      const t = from * END, p = PACE.find(([a, b]) => t >= a && t < b);
-      if (!p) { const [a] = PACE[0]; return t < a && to * END > a ? (a + 1e-4) / END : to; } // never skip past the start of it
-      return Math.min(to, from + (p[1] - p[0]) / p[2] / END * dt);
+    /* How far the story is, from 0 to 1, with the page scrolled to `at` (0 to 1). `s` keeps { t, played } between calls.
+       `dt` is the smoothed frame time, `real` the true one. `hurry` is for the menu, which doesn't linger. */
+    static follow(s, at, dt, real, hurry) {
+      const start = START, end = at > .985;
+      if (s.t === undefined || (s.played && at < .5)) { s.played = end ? LONG : 0; s.t = end ? END : at * start; } // opened here, or jumped away
+      else if (s.played || (end && s.t >= start)) {
+        // Scrolling back up winds it back, quicker than it came. A small nudge doesn't.
+        s.played = clamp(s.played + real * (at > .95 ? (hurry ? 5.4 : 1) : -4.2), 0, LONG); s.t = play(s.played);
+      } else {
+        const goal = end ? start + .05 : at * start, next = Math.min(start, Math.abs(goal - s.t) > .9 ? goal : s.t + (goal - s.t) * (1 - Math.exp(-dt * 7)));
+        s.t = next;
+      }
+      return s.t / END;
     }
+    // Black bars above and below, as in the cinema, while the car is in the air. From 0 to 1.
+    static film(t) { return ease(span(t, START + 0.002, 0.75)) * (1 - ease(span(t, 0.95, 1.03))); }
     // Where the link for each contact belongs on the screen.
     place(i) { return this.contacts.place(i, this.camera, this.w, this.h); }
 
@@ -252,7 +277,11 @@
       const { floors } = this, n = floors.length, [turn, away, height, tx, ty, tz, lens] = this.fly.map(f => f(t));
       const round = turn * Math.PI / 180, drift = this.still ? 0 : 0.12 * Math.sin(Math.PI * span(t, 0, 0.9));
       this.camera.position.set(Math.sin(round) * away + Math.sin(this.time * 0.7) * drift, height + Math.sin(this.time * 0.9 + 1) * drift, Math.cos(round) * away);
-      this.camera.lookAt(tx, ty, tz); this.camera.fov = lens; this.sky.position.set(this.camera.position.x, 0, this.camera.position.z);
+      // It follows the light down, then the car, a moment behind them. The landing shakes it.
+      const eye = this.still ? 0 : ease(span(t, 0.722, 0.75)) * (1 - ease(span(t, 0.9, 0.985))), jolt = this.still ? 0 : Leap.shock(t), seen = Leap.place(t - 0.004, this.seen = this.seen || new T.Vector3());
+      this.camera.position.x += Math.sin(t * 1150) * 0.14 * jolt; this.camera.position.y += Math.sin(t * 1500 + 1) * 0.3 * jolt;
+      this.camera.lookAt(tx + (seen.x - tx) * eye, ty + (seen.y - ty) * eye, tz + (seen.z - tz) * eye);
+      this.camera.rotateZ(this.still ? 0 : 0.17 * Math.sin(Math.PI * span(t, 0.724, 0.79)) + 0.05 * Math.sin(Math.PI * span(t, 0.8, 0.885)) + Math.sin(t * 980) * 0.02 * jolt); this.camera.fov = lens + (this.still ? 0 : 10 * Math.sin(Math.PI * span(t, 0.728, 0.795)) ); this.sky.position.set(this.camera.position.x, 0, this.camera.position.z);
       // Make room for the words as they arrive.
       const aside = ease(span(t, 1.76, 1.96));
       this.camera.setViewOffset(this.w, this.h, this.tall ? 0 : -this.w * 0.21 * aside, this.tall ? this.h * 0.095 * aside : 0, this.w, this.h);
@@ -285,16 +314,23 @@
       const flash = now && !done ? 1 - span(q, 0, 0.3) : done ? 1 - span(t, BUILD[1], BUILD[1] + 0.03) : 0;
       this.weld.visible = flash > 0 && flash < 1; this.weld.position.y = done ? f.y : floors[Math.max(0, now - 1)].y; this.weld.children[0].material.opacity = flash; this.weld.scale.set(1 + (1 - flash) * 0.12, 1, 1 + (1 - flash) * 0.12);
 
-      const power = this.still ? 1 : span(t, ...LIGHTS); this.home.uPower.value = power;
-      const neon = power < 0.5 ? 0 : power > 0.9 ? 1 : (Math.sin(power * 160) > 0.1 ? 1 : 0.25);
-      this.sign.material.opacity = 0.16 + 0.84 * neon; // One warm lamp: over the front door, then in the top room once the camera is on its way there.
+      const power = this.still ? 1 : span(t, ...LIGHTS); this.home.uPower.value = power * (1 - 0.7 * jolt * (Math.sin(t * 900) > 0 ? 1 : 0.2)); // the lights blink when the car lands
+      // The letters flicker on one after another, and each rises into place. The light rocks them as it leaves.
+      const wake = this.still ? 0 : span(t, 0.715, 0.724) * Math.exp(-Math.max(0, t - 0.724) * 60);
+      this.letters?.forEach((o, i, all) => {
+        const step = (SIGN[1] - SIGN[0]) / (all.length + 1), k = this.still ? 1 : span(t, SIGN[0] + i * step, SIGN[0] + (i + 2) * step), on = k < 0.35 ? 0 : k > 0.85 ? 1 : Math.sin(k * 70) > 0 ? 1 : 0.15, q = k - 1, up = k <= 0 ? 0 : 1 + 2.7 * q * q * q + 1.7 * q * q;
+        o.letter.visible = k > 0; o.letter.scale.set(1, Math.max(0.01, up), 1); o.letter.rotation.x = (1 - Math.min(1, up)) * -0.9 + wake * 0.2 * Math.sin(t * 420 + i * 0.9); o.letter.rotation.z = wake * 0.07 * Math.sin(t * 360 + i * 1.7);
+        o.lit.material.opacity = on; o.edge.color.copy(o.tone).multiplyScalar(0.3 + 0.7 * on);
+      });
+      // One warm lamp: over the front door, then in the top room once the camera is on its way there.
       const upstairs = t > 1.5, room = floors[FLOORS];
       this.door.position.set(upstairs ? -3.9 : 0, upstairs ? room.y + 2.1 : 2, upstairs ? 2 : D / 2 + 2.4);
       this.door.intensity = upstairs ? (this.theme.dark ? 22 : 10) * ease(span(t, 1.55, 1.75)) : this.theme.dark ? 45 * power : 0;
 
-      const go = span(t, ...DRIVE), cx = -46 + 49.5 * (1 - Math.pow(1 - go, 2.6)); this.car.position.x = cx; this.car.visible = go > 0;
-      if (this.at !== null) this.car.roll(cx - this.at); this.at = cx;
-      this.car.shell.rotation.z = -0.012 * Math.sin(Math.PI * span(go, 0.55, 1)); // the nose dips under braking
+      this.leap.update(t, this.still);
+      if (!this.still && Leap.falling(t)) { Leap.light(t, this.door.position); this.door.intensity = this.theme.dark ? 60 : 14; } // the falling light shines on the building
+      const lit = this.still ? 0 : Leap.glow(t, this.below = this.below || new T.Vector3()); if (lit) { this.door.position.copy(this.below); this.door.intensity = (this.theme.dark ? 55 : 30) * lit; } // and this shows the underside of the car
+      this.door.color.set(lit ? '#e2e8ff' : this.theme.warm || '#ffffff');
 
       // At the back of the car: light plays over the badge, then the lid goes up. It shuts again once they have gone.
       const shine = this.still ? 0 : span(t, SHINE[0], SHINE[1]) * (1 - span(t, SHINE[2], SHINE[3])), raise = span(t, ...OPEN);
@@ -305,7 +341,7 @@
       this.contacts.update(t >= OPEN[0], this.still ? 1 : span(t, ...RISE), this.still ? 9 : t - LAUNCH, dt, this.time, this.still, this.camera.position);
 
       const wet = this.mirror.wet > 0;
-      if (wet) this.mirror.draw(this.renderer, this.scene, this.camera, [...this.flat, this.plan, this.car.lights, this.car.shade, this.glow[1]]);
+      if (wet) this.mirror.draw(this.renderer, this.scene, this.camera, [...this.flat, this.plan, this.car.lights, this.car.shade, this.leap.group, this.glow[1]]);
       this.renderer.shadowMap.autoUpdate = !wet; this.renderer.render(this.scene, this.camera); this.renderer.shadowMap.autoUpdate = true;
     }
   };

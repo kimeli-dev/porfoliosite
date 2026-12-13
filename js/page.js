@@ -1,6 +1,8 @@
 /* Builds the page text from content.js, before the 3D library loads. */
 (function () {
   const C = window.PORTFOLIO, $ = (s, el = document) => el.querySelector(s);
+  // A phone held upright, or a narrow pane. The same test as in the stylesheets.
+  const tall = matchMedia('(max-width: 820px) and (max-aspect-ratio: 1/1)'); window.upright = () => tall.matches;
   const root = document.documentElement, asked = THEMES[new URLSearchParams(location.search).get('theme')];
   const first = asked || THEMES[C.theme] || THEMES.indigo, day = THEMES[C.lightTheme] || THEMES.daylight;
   // The corner button swaps between a dark and a light theme. The choice is remembered.
@@ -52,38 +54,47 @@
   $('.projects > h2').textContent = C.projectsTitle;
   $('.note').textContent = C.projects.some(p => p.screen) ? C.screensNote || '' : '';
   $('.float').append(...C.projects.map(p => Screen(p.screen) || el('div', { className: 'screen none' })));
-  C.projects.forEach(p => {
+  $('.steps').append(...C.projects.map(() => el('i'))); // how far along the projects, on a phone
+  C.projects.forEach((p, i) => {
     $('.labels').append(el('button', { type: 'button', tabIndex: -1 }, p.name));
-    $('.list').append(el('article', { id: p.id },
+    // Links go to the marker, because the articles themselves lie on top of one another (see `swift` in css/style.css).
+    const stop = el('span', { className: 'stop', id: p.id }), summary = el('p', { className: 'summary' }); stop.style.setProperty('--i', i); letters(summary, p.summary);
+    summary.querySelectorAll('i').forEach((c, j) => c.style.setProperty('--c', j));
+    $('.list').append(stop, el('article', {},
       el('h3', {}, p.name),
       el('p', { className: 'kind' }, [p.kind, p.role].filter(Boolean).join(', ')),
-      el('p', { className: 'summary' }, p.summary),
+      summary,
       p.image ? el('img', { src: p.image, alt: 'Screenshot of ' + p.name, loading: 'lazy' }) : null,
       p.details?.length ? el('ul', { className: 'details' }, ...p.details.map(d => el('li', {}, d))) : null,
       p.stack?.length ? el('ul', { className: 'tools', ariaLabel: 'Built with' }, ...p.stack.map(t => el('li', {}, t))) : null,
       p.links?.length ? el('div', { className: 'go' }, ...p.links.map(link)) : null));
   });
 
+  $('.list').style.setProperty('--count', C.projects.length);
+
   // The stack list is worked out from the projects, most used first.
   $('.stack h2').textContent = C.stackTitle;
   const tools = new Map();
   C.projects.forEach(p => (p.stack || []).forEach(t => tools.set(t, [...(tools.get(t) || []), p])));
   const ranked = [...tools].sort((a, b) => b[1].length - a[1].length), pile = $('.pile');
+  const turn = el('div', { className: 'turn' }), both = []; pile.append(turn);
   ranked.forEach(([t, ps], i) => {
-    const used = el('span');
-    ps.forEach((p, j) => used.append(j ? ', ' : '', el('a', { href: '#' + p.id }, p.name)));
-    // Each tool is a small building with one window per project. The lit windows are the projects that use it.
-    const block = el('div', { className: 'block', ariaHidden: 'true' }, ...C.projects.map(p => el('i', { className: ps.includes(p) ? 'on' : '' })));
-    const row = el('li', {}, block, el('div', {}, el('strong', {}, t), used));
-    row.style.setProperty('--i', i);
-    // The same tool as a slab in the 3D stack: the more projects use it, the wider the slab.
-    const slab = el('div', { className: 'slab' }, el('i', { className: 'lid' }), el('i', { className: 'face' }, t), el('i', { className: 'flank' }));
-    slab.style.setProperty('--i', i); slab.style.setProperty('--size', .74 + .26 * ps.length / ranked[0][1].length);
+    // Each tool is a plate with its logo, and the projects that use it as buttons.
+    const known = window.LOGOS?.[t.toLowerCase()], colour = known?.[0] || `hsl(${[...t].reduce((n, c) => n * 31 + c.charCodeAt(0) >>> 0, 7) % 360} 62% 48%)`, logo = el('span', { className: 'logo', ariaHidden: 'true' });
+    if (known) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path'); s.setAttribute('viewBox', '0 0 24 24'); p.setAttribute('d', known[1]); s.append(p); logo.append(s); }
+    else logo.textContent = t.replace(/[^A-Za-z0-9]/g, '').slice(0, 2);
+    const row = el('li', { className: ps.length > 1 ? 'wide' : '' }, logo, el('strong', {}, t), el('div', { className: 'used' }, ...ps.map(p => el('a', { href: '#' + p.id }, p.name))));
+    row.style.setProperty('--i', i); row.style.setProperty('--c', colour);
+    row.addEventListener('pointermove', e => { const r = row.getBoundingClientRect(); row.style.setProperty('--mx', (e.clientX - r.left).toFixed(0) + 'px'); row.style.setProperty('--my', (e.clientY - r.top).toFixed(0) + 'px'); });
+    // The same tool as a slab in the turning stack, with its name on all four sides: the more projects use it, the wider the slab.
+    const slab = el('div', { className: 'slab' }, ...['lid', 'face', 'face back', 'flank', 'flank far'].map(c => el('i', { className: c }, c === 'lid' ? '' : t)));
+    slab.style.setProperty('--i', i); slab.style.setProperty('--size', .74 + .26 * ps.length / ranked[0][1].length); slab.style.setProperty('--c', colour);
     const light = on => { slab.classList.toggle('lit', on); row.classList.toggle('lit', on); };
-    for (const n of [row, slab]) { n.addEventListener('pointerenter', () => light(true)); n.addEventListener('pointerleave', () => light(false)); }
-    row.addEventListener('focusin', () => light(true)); row.addEventListener('focusout', () => light(false));
-    $('.stack ul').append(row); pile.append(slab);
+    for (const n of [row, slab]) { n.addEventListener('pointerenter', () => { TOOLS.held = true; both.forEach(f => f(false)); light(true); }); n.addEventListener('pointerleave', () => { TOOLS.held = false; light(false); }); }
+    row.addEventListener('focusin', () => { TOOLS.held = true; both.forEach(f => f(false)); light(true); }); row.addEventListener('focusout', () => { TOOLS.held = false; light(false); });
+    both.push(light); $('.stack ul').append(row); turn.append(slab);
   });
+  window.TOOLS = { light: both, held: false }; // js/main.js lights them in turn
   pile.style.setProperty('--n', ranked.length);
 
   $('.contact h2').textContent = C.contactTitle;
@@ -111,7 +122,7 @@
 
   // Size the name so it runs from edge to edge, however long it is.
   const fit = window.fitNames = () => {
-    const narrow = innerWidth <= 820;
+    const narrow = upright();
     sky.set(narrow && C.name.length > 12 ? words : [C.name], document.documentElement.clientWidth * (narrow ? .84 : .6), innerHeight * (narrow ? .16 : .23));
   };
   fit();

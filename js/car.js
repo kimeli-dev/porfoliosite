@@ -113,6 +113,9 @@
     }
     float seat(vec2 p, float lean){ p.x += (p.y - .6) * lean; float back = rbox(p - vec2(0., .84), vec2(.075, .22), .05), head = rbox(p - vec2(.005, 1.14), vec2(.045, .065), .035); return min(back, head); }`;
 
+  // The kidneys in the nose, left and right: middle (from the centre line, height), half size, corner, and how far they lean outwards
+  const KIDNEY = { z: .18, y: .548, w: .152, h: .1, r: .066, lean: .16 };
+
   // The boot lid: everything behind the hinge line, between the rear wings and above the bumper.
   const HINGE = [-1.98, .985];
   const markings = {
@@ -130,19 +133,16 @@
       float comb = step(.5, fract((az + floor(m.y / .022) * .5 * .03) / .03)) * step(.3, fract(m.y / .022));
       float intake = front * fill(rbox(vec2(az, m.y - .272), vec2(.46 + (m.y - .272) * .5, .066), .03), px);
       float duct = front * fill(rbox(vec2(az - .675 - (m.y - .34) * .38, m.y - .335), vec2(.085, .105), .03), px);
-      vec2 kp = vec2(az - .176 - (m.y - .545) * .13, m.y - .548); float kd = rbox(kp, vec2(.15, .098), .042);
-      float kidney = front * fill(kd, px), frame = kidney * smoothstep(-.02, -.02 + px, kd), inner = kidney - frame;
-      float slat = inner * smoothstep(.3, .42, abs(fract(kp.x / .034) - .5) * 2.) * .9;
+      vec2 kp = vec2(az - ${KIDNEY.z} - (m.y - ${KIDNEY.y}) * ${KIDNEY.lean}, m.y - ${KIDNEY.y}); float kd = rbox(kp, vec2(${KIDNEY.w}, ${KIDNEY.h}), ${KIDNEY.r}); if (front > .5 && kd < -.004) discard; // open: the grille itself is js, see kidneys()
+      float surround = front * fill(kd - .016, px);
 
       // Tail: black diffuser and slim reflectors
       float df = .4 - .24 * smoothstep(-2.36, -2.14, m.x); float diffuser = back * (1. - smoothstep(df, df + px, m.y));
       float mirror = back * fill(rbox(vec2(az - .74, m.y - .47), vec2(.035, .012), .006), px);
       trim = max(max(sill, gill), max(max(intake, duct), diffuser));
-      trim = max(trim, inner);
+      trim = max(trim, surround);
       paint *= 1. - .95 * gap; trim = max(trim, gap); paint *= 1. - .25 * handle;
       paint = mix(paint, vec3(.5, .52, .56) * comb * .22, max(intake, duct));
-      chrome = max(frame, slat * .55);
-      glow += uLamp * frame * uNight * .14;
 
       // Headlamps: smoked lens, twin light rings and a bright projector in each
       vec2 lp = vec2(az - .645, m.y - .625 - (az - .645) * .17);
@@ -184,14 +184,24 @@
   };
 
   // Another car can bring its own markings: `own` is { tools, pressed, key }, where `pressed` are the markings with creases.
+  /* How far a point is from being solid. Two ways: along a flat plane, or, when uDir is zero, outwards from where the car will stop.
+     The second way has no edge: the street is put together from small blocks, each with its own moment, low ones first. */
+  const FRONT = `
+    float front(vec3 w){
+      if (dot(uDir, uDir) > .5) return dot(w, uDir);
+      if (uCut > 900.) return 0.;
+      vec3 size = w.y < .12 ? vec3(1.5, 9., 1.5) : vec3(.8, .6, .8), c = floor((w + vec3(.013, .017, .011)) / size), m = (c + .5) * size;
+      float luck = fract(sin(dot(c, vec3(12.99, 78.23, 37.72))) * 43758.5);
+      return length(m.xz - vec2(0., 8.7)) + max(m.y, 0.) * .9 + luck * luck * 9.;
+    }`;
   function material(options, u, marks, extra, own) {
     const m = new T.MeshPhysicalMaterial(options); m.userData.studio = true;
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, u, extra);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vM, vC; varying vec2 vV;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(transformed, 1.)).xyz; vM = position;' + (marks ? 'vV = uv; vC = (inverse(modelMatrix) * vec4(cameraPosition, 1.)).xyz;' : ''));
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vM, vC; varying vec2 vV; uniform vec3 uDir; uniform float uCut;' + (marks ? ' uniform vec3 uLamp; uniform float uNight, uPart; uniform mat3 normalMatrix;' + (own ? own.tools : tools) : ''))
-        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (dot(vW, uDir) > uCut) discard;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vM, vC; varying vec2 vV; uniform vec3 uDir; uniform float uCut;' + FRONT + (marks ? ' uniform vec3 uLamp; uniform float uNight, uPart; uniform mat3 normalMatrix;' + (own ? own.tools : tools) : ''))
+        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (front(vW) > uCut) discard;');
       if (!marks) return;
       s.fragmentShader = s.fragmentShader
         .replace('#include <color_fragment>', `#include <color_fragment>
@@ -255,6 +265,86 @@
     return spin;
   }
 
+  /* The grille: two open kidneys with a polished frame, a thin line of light inside it, upright blades and the radiator behind.
+     `face(y, z)` gives how far forward the bodywork is at that spot. */
+  function kidneys(mats, add, face, light) {
+    const { z, y, w, h, r, lean } = KIDNEY, v = (s, u, k, out) => new T.Vector3(face(y + k, z + u + k * lean) + out, y + k, s * (z + u + k * lean));
+    // Round the outline, `inset` in from the edge
+    const outline = (s, inset, out) => { const p = [], a = w - inset, b = h - inset, c = r - inset; for (const [q, [x, k]] of [[a - c, b - c], [c - a, b - c], [c - a, c - b], [a - c, c - b]].entries()) for (let i = 0; i <= 8; i++) { const n = (q + i / 8) * Math.PI / 2; p.push(v(s, x + Math.cos(n) * c, k + Math.sin(n) * c, out)); } return new T.CatmullRomCurve3(p, true, 'centripetal'); };
+    for (const s of [-1, 1]) {
+      const ring = (inset, out, thick, m) => add(new T.TubeGeometry(outline(s, inset, out), 140, thick, 12, true), m);
+      ring(-.002, .004, .0135, mats.chrome); ring(.013, -.004, .008, mats.gloss); ring(.0185, .001, .0032, light);
+      // A dark sleeve leads back to the radiator
+      const front = outline(s, .004, 0).getPoints(80), pos = [], index = []; front.forEach((p, i) => { pos.push(p.x, p.y, p.z, 2.2, p.y, p.z); if (i) { const q = i * 2; index.push(q - 2, q, q - 1, q, q + 1, q - 1); } });
+      const sleeve = new T.BufferGeometry(); sleeve.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); sleeve.setIndex(index); sleeve.computeVertexNormals(); add(sleeve, mats.dark);
+      // Blades: thin, deep and rounded in front
+      for (let i = -4; i <= 4; i++) {
+        const u = i * .0305, reach = Math.abs(u) > w - r ? h - r + Math.sqrt(Math.max(0, r * r - (Math.abs(u) - w + r) ** 2)) : h, tip = [], n = 12; for (let j = 0; j <= n; j++) tip.push([-1 + 2 * j / n].map(k => v(s, u, k * (reach - .012), -.012))[0]);
+        add(new T.TubeGeometry(new T.CatmullRomCurve3(tip), 24, .0052, 8), mats.chrome);
+        const blade = [], tie = []; tip.forEach((p, j) => { blade.push(p.x, p.y, p.z, p.x - .05, p.y, p.z); if (j) { const q = j * 2; tie.push(q - 2, q, q - 1, q, q + 1, q - 1); } }); const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(blade), 3)); g.setIndex(tie); g.computeVertexNormals(); add(g, mats.vane);
+      }
+    }
+    add(new T.BoxGeometry(.02, .24, .72).translate(2.2, y, 0), mats.dark); for (let i = -4; i <= 4; i++) add(new T.BoxGeometry(.006, .004, .7).translate(2.212, y + i * .022, 0), mats.gun);
+  }
+
+  /* What there is to see from below, for a car that leaves the ground: trays with ribs and bolts, a brace, the exhaust from end to end,
+     and the arms, springs and shafts at the wheels. Everything of one material is joined into one mesh. */
+  function underbody(mats, add) {
+    const bags = new Map(), put = (m, g) => { if (!bags.has(m)) bags.set(m, []); bags.get(m).push(g); };
+    const box = (m, w, h, d, x, y, z, turn = 0) => put(m, new T.BoxGeometry(w, h, d).rotateY(turn).translate(x, y, z));
+    const tray = (m, points, y, deep = .012) => { const s = new T.Shape(); points.forEach(([x, z], i) => i ? s.lineTo(x, z) : s.moveTo(x, z)); s.closePath(); put(m, new T.ExtrudeGeometry(s, { depth: deep, bevelEnabled: true, bevelSize: .006, bevelThickness: .006, bevelSegments: 2 }).rotateX(Math.PI / 2).translate(0, y, 0)); };
+    const tube = (m, points, r, n = 10) => put(m, new T.TubeGeometry(new T.CatmullRomCurve3(points.map(p => new T.Vector3(...p))), points.length * 8, r, n));
+    const bolt = (x, z, y = .127) => put(mats.steel, new T.CylinderGeometry(.013, .015, .014, 6).translate(x, y, z));
+    for (const s of [-1, 1]) {
+      // Four long trays, two a side, with pressed ribs
+      for (const [a, b] of [[-.9, .03], [.07, 1.02]]) {
+        tray(mats.tray, [[a, s * .15], [b, s * .15], [b, s * .8], [a, s * .8]], .15);
+        for (const z of [.27, .4, .53, .66]) box(mats.tray, b - a - .2, .012, .035, (a + b) / 2, .129, s * z);
+        for (const x of [a + .05, (a + b) / 2, b - .05]) for (const z of [.2, .75]) bolt(x, s * z);
+      }
+      for (const x of [-.82, .94]) box(mats.gloss, .1, .03, .05, x, .122, s * .835); // jacking points
+      // The brace: flat bars that meet under the tunnel
+      const bar = (x0, z0, x1, z1) => box(mats.alloyed, Math.hypot(x1 - x0, z1 - z0), .014, .05, (x0 + x1) / 2, .112, s * (z0 + z1) / 2, -Math.atan2(s * (z1 - z0), x1 - x0));
+      bar(.98, .62, .3, .03); bar(-.86, .62, -.2, .03); for (const [x, z] of [[.98, .62], [.3, .05], [-.86, .62], [-.2, .05]]) bolt(x, s * z, .1);
+      // Exhaust: two pipes down the tunnel, apart round the differential, into the silencer and out to the four tips
+      tube(mats.steel, [[1.1, .16, s * .16], [.85, .135, s * .062], [.2, .13, s * .058], [-.8, .13, s * .058], [-1.1, .15, s * .2], [-1.55, .16, s * .27], [-1.86, .19, s * .27]], .034);
+      for (const q of [.4, .525]) tube(mats.steel, [[-2.1, .2, s * .42], [-2.25, .25, s * q], [-2.4, .285, s * q]], .03);
+      for (const x of [.75, .5, -.62]) put(mats.steel, new T.TorusGeometry(.038, .007, 8, 20).rotateY(Math.PI / 2).translate(x, .13, s * .058));
+      for (const ax of AXLES) {
+        const f = ax > 0 ? 1 : -1;
+        // Lower arm, track rod, damper and coil spring
+        tube(mats.alloyed, [[ax + .2, .17, s * .3], [ax + .07, .18, s * .56], [ax, .2, s * .72]], .022); tube(mats.alloyed, [[ax - .2, .17, s * .3], [ax - .07, .18, s * .56], [ax, .2, s * .72]], .022);
+        tube(mats.steel, [[ax + f * .14, .23, s * .3], [ax + f * .11, .235, s * .7]], .012, 8);
+        tube(mats.steel, [[ax, .22, s * .6], [ax, .52, s * .54]], .022);
+        const coil = []; for (let i = 0; i <= 60; i++) { const a = i / 60 * Math.PI * 9; coil.push([ax + Math.cos(a) * .05, .27 + i / 60 * .24, s * (.59 - i / 60 * .05) + Math.sin(a) * .05]); }
+        put(mats.caliper, new T.TubeGeometry(new T.CatmullRomCurve3(coil.map(p => new T.Vector3(...p))), 180, .009, 6));
+        put(mats.rubber, new T.CylinderGeometry(.034, .046, .1, 16).rotateX(s * Math.PI / 2).translate(ax, .24, s * .63));
+      }
+      tube(mats.steel, [[AXLES[1], .25, s * .1], [AXLES[1], .25, s * .7]], .02); // half shaft
+      box(mats.gloss, .22, .07, .012, 1.98, .125, s * .46); box(mats.gloss, .16, .05, .012, 1.2, .13, s * .47); // small fences ahead of the wheels
+    }
+    // Close the bumpers underneath, from edge to edge of the bodywork
+    for (const [a, b] of [[1.915, 2.35], [-2.44, -1.775]]) {
+      const pos = [], index = [], n = 16; for (let i = 0; i <= n; i++) { const x = a + (b - a) * i / n; for (const s of [-1, 1]) pos.push(x, under(x) + .004, s * width(x) * .905); if (i) { const q = i * 2; index.push(q - 2, q, q - 1, q, q + 1, q - 1); } }
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setIndex(index); g.computeVertexNormals(); put(mats.dark, g);
+    }
+    // Nose: a tray with cooling slots and a polished skid plate
+    tray(mats.tray, [[1.08, -.45], [1.86, -.45], [1.96, -.62], [2.16, -.6], [2.26, -.36], [2.26, .36], [2.16, .6], [1.96, .62], [1.86, .45], [1.08, .45]], .152);
+    tray(mats.alloyed, [[1.18, -.2], [1.62, -.27], [1.8, -.27], [1.8, .27], [1.62, .27], [1.18, .2]], .136, .008);
+    for (let i = 0; i < 5; i++) box(mats.dark, .022, .006, .3, 1.36 + i * .075, .121, 0); for (let i = -3; i <= 3; i++) box(mats.dark, .12, .006, .05, 2.03, .132, i * .13);
+    for (const z of [-.23, .23]) for (const x of [1.66, 1.76]) bolt(x, z, .12); for (const z of [-.4, .4]) for (const x of [1.14, 1.5, 1.82]) bolt(x, z, .134);
+    // Tunnel with its centre silencer; subframes; differential; rear silencer
+    put(mats.steel, new T.CylinderGeometry(1, 1, .46, 28).rotateZ(Math.PI / 2).scale(1, .045, .115).translate(-.05, .135, 0));
+    for (const ax of AXLES) box(mats.alloyed, .09, .045, .84, ax + (ax > 0 ? -.27 : .27), .155, 0); box(mats.alloyed, .09, .045, .84, AXLES[1] - .24, .175, 0);
+    put(mats.alloyed, new T.SphereGeometry(1, 24, 16).scale(.15, .085, .12).translate(AXLES[1], .225, 0)); for (let i = -2; i <= 2; i++) box(mats.alloyed, .24, .012, .012, AXLES[1], .145, i * .035);
+    put(mats.steel, new T.CylinderGeometry(1, 1, 1.02, 32).rotateX(Math.PI / 2).scale(.15, .07, 1).translate(-1.99, .2, 0)); for (const z of [-.36, .36]) put(mats.alloyed, new T.CylinderGeometry(1, 1, .03, 32).rotateX(Math.PI / 2).scale(.157, .077, 1).translate(-1.99, .2, z));
+    for (const [m, list] of bags) {
+      const flat = list.map(g => g.index ? g.toNonIndexed() : g), g = new T.BufferGeometry();
+      for (const [key, n] of [['position', 3], ['normal', 3]]) { const to = new Float32Array(flat.reduce((c, o) => c + o.attributes[key].array.length, 0)); let at = 0; for (const o of flat) { to.set(o.attributes[key].array, at); at += o.attributes[key].array.length; } g.setAttribute(key, new T.BufferAttribute(to, n)); }
+      add(g, m);
+    }
+  }
+
   // What the lamps add around a car: light on the road, flares at (x, y, ±z) and the shadow underneath.
   function headlights(car, x, y, z) {
     // Headlamp light: a pool on the road, and a soft flare in front of each lamp
@@ -282,9 +372,9 @@
   // Reflections, kept for each canvas and theme so that changing the colours is quick.
   const skies = new WeakMap();
 
-  window.CAR = {
+  window.CAR = { FRONT,
     curve,
-    parts: { SCALE, TYRE, skin, material, wheel, headlights }, // also used by js/car911.js
+    parts: { SCALE, TYRE, AXLES, skin, material, wheel, headlights }, // also used by js/car911.js
     // The shapes are the same for every car, so they are only worked out once.
     shapes: () => shapes = shapes || { body: skin(bodySection, TAIL, NOSE, 120, 48, true), cabin: skin(cabinSection, -2.05, 1.12, 84, 36, false) },
     /* `u` holds uDir and uCut, the plane that divides solid from blueprint. `env` is what the paint reflects.
@@ -298,6 +388,7 @@
         dark: make({ color: 0x08080a, roughness: .55, side: T.DoubleSide }), steel: make({ color: 0x9a9ca4, metalness: 1, roughness: .34 }), gloss: make({ color: 0x07070a, roughness: .2, clearcoat: 1 }),
         caliper: make({ color: theme.caliper || '#1f63ff', roughness: .35, clearcoat: 1 }), paint: make(paint), pipe: make({ color: 0x8d9099, metalness: 1, roughness: .22, side: T.DoubleSide }), badge: make({ map: roundel(), roughness: .16, clearcoat: 1, clearcoatRoughness: .02, envMapIntensity: 1.7 })
       };
+      if (boot) { mats.tray = make({ color: 0x3a3d48, metalness: .35, roughness: .55, clearcoat: .2, clearcoatRoughness: .4 }); mats.alloyed = make({ color: 0xb4bac8, metalness: .75, roughness: .36 }); }
       const { body, cabin } = CAR.shapes();
       const add = (g, m, into = shell) => { const o = new T.Mesh(g, m); into.add(o); return o; };
       const coats = [mats.paint, make(paint, markings.body, boot ? 1 : 0), make(paint, markings.cabin)]; add(body.g, coats[1]); add(cabin.g, coats[2]);
@@ -324,6 +415,9 @@
       add(new T.TorusGeometry(R, .0042, 14, 72), mats.alloy, badge).position.z = .001;
       const tag = document.createElement('canvas'); tag.width = 256; tag.height = 60;
       const c = tag.getContext('2d'); c.fillStyle = '#e9ecf5'; c.fillRect(0, 0, 256, 60); c.fillStyle = '#10101c'; c.font = '800 46px Archivo, Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('DEV 001', 128, 33);
+      const face = (y, z) => { ray.set(new T.Vector3(4, y, z), new T.Vector3(-1, 0, 0)); const hit = ray.intersectObject(target)[0]; return hit ? hit.point.x : 2.3; };
+      mats.chrome = make({ color: 0xe9ecf4, metalness: 1, roughness: .09, envMapIntensity: 1.6 }); mats.vane = make({ color: 0x2a2c34, metalness: .7, roughness: .3, side: T.DoubleSide });
+      const halo = new T.MeshBasicMaterial({ color: '#dfe9ff' }); kidneys(mats, add, face, halo);
       const plate = new T.CanvasTexture(tag); plate.colorSpace = T.SRGBColorSpace;
       const plateMat = make({ map: plate, roughness: .5 });
       stick(new T.PlaneGeometry(.46, .108), plateMat, [-4, .7, 0], [1, 0, 0], .012, lid); stick(new T.PlaneGeometry(.4, .085), plateMat, [4, .392, 0], [-1, 0, 0], .02);
@@ -334,6 +428,8 @@
         add(new T.CircleGeometry(ARCH + .02, 32).translate(x, TYRE, s * .48), mats.dark);
       }
       add(new T.BoxGeometry(2.02, .05, 1.5).translate(.07, .19, 0), mats.dark); add(new T.BoxGeometry(.9, .06, .94).translate(1.7, .19, 0), mats.dark); add(new T.BoxGeometry(.95, .06, .94).translate(-1.7, .23, 0), mats.dark);
+
+      if (boot) underbody(mats, add);
 
       // Door mirrors on double arms
       for (const s of [-1, 1]) {
@@ -405,7 +501,7 @@
         car.open(0); car.shine(0, 0, 0);
       }
       car.shell = shell;
-      car.recolour = theme => { night.value = theme.dark ? 1 : 0.8; car.brightness(theme.dark ? 1 : 0.6); mats.caliper.color.set(theme.caliper || '#1f63ff'); for (const m of coats) m.color.set(theme.car || theme.accent); };
+      car.recolour = theme => { night.value = theme.dark ? 1 : 0.8; halo.color.set(theme.dark ? '#e6eeff' : '#aeb9d6'); car.brightness(theme.dark ? 1 : 0.6); mats.caliper.color.set(theme.caliper || '#1f63ff'); for (const m of coats) m.color.set(theme.car || theme.accent); };
       // Move forward by `d`: turns the wheels by the matching amount.
       car.roll = d => { for (const w of wheels) w.rotation.z -= w.userData.way * d / (TYRE * SCALE); };
       car.steer = a => { for (const h of car.steering) h.rotation.y = (h.position.z < 0 ? Math.PI : 0) + a; };

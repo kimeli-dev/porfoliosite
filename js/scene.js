@@ -1,6 +1,6 @@
 /* The two 3D views: Street (the opening) and Exhibit (the project panel). */
 (function () {
-  const T = THREE, { forms, scenery, alive } = BUILDINGS;
+  const T = THREE, { forms, scenery, alive } = BUILDINGS, { FRONT } = CAR;
   const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
   const span = (v, a, b) => clamp((v - a) / (b - a));
   const ease = t => t * t * (3 - 2 * t);
@@ -72,8 +72,13 @@
   }
 
   /* ---------- materials ----------
-     One cutting plane divides solid from blueprint: the solid shows where dot(p, uDir) < uCut,
-     the lines show on the other side. */
+     One cut divides solid from blueprint: the solid shows where front(p) < uCut, the lines show on the other side.
+     It is a plane facing uDir, or with uDir at zero a wave that spreads from where the car stops (see FRONT in js/car.js). */
+
+  // The light of that wave, `d` behind its front: white where a block has just landed, then blue, then violet. Nothing for the plane.
+  const AURA = `
+    vec3 aura(float d, vec3 hot){ if (dot(uDir, uDir) > .5 || d < 0. || d > 16.) return vec3(0.);
+      return hot * exp(-d * 2.6) * .9 + vec3(.1, .62, 1.) * exp(-d * .8) * .5 + vec3(.5, .16, 1.) * exp(-d * .36) * .3; }`;
 
   // In the project panel every part of a building can also fly: uBuild drops the parts into place
   // from the ground up, uBlast throws them outwards.
@@ -101,7 +106,7 @@
       Object.assign(s.uniforms, u); if (wet) Object.assign(s.uniforms, mirror.uniforms);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;' + (marked ? 'attribute vec3 surface; varying vec3 vL, vO, vS;' : '') + (flies ? flightHead : ''))
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (marked ? 'vL = position; vO = normal; vS = surface;' : '') + (flies ? flight : '') + 'vW = (modelMatrix * vec4(transformed, 1.)).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform vec3 uDir, uInk, uHot; uniform float uCut, uTime, uPower, uCity;' + (marked ? 'varying vec3 vL, vO, vS;' : '') + (wet ? 'uniform sampler2D tMirror; uniform mat4 uMirror; uniform float uWet;' : '') + noise);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform vec3 uDir, uInk, uHot; uniform float uCut, uTime, uPower, uCity;' + (marked ? 'varying vec3 vL, vO, vS;' : '') + (wet ? 'uniform sampler2D tMirror; uniform mat4 uMirror; uniform float uWet;' : '') + noise + FRONT + AURA);
       if (ground) {
         if (road) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
             float rz = vW.z - ${road[0].toFixed(2)}, rw = fwidth(vW.z) + .01;
@@ -117,17 +122,25 @@
             outgoingLight += shine / 7. * uWet * ${road ? 'mix(.24, .9, pool)' : 'mix(.12, .6, pool)'} * mix(.25, 1., grazing * grazing * grazing);
             #include <opaque_fragment>`);
         s.fragmentShader = s.fragmentShader.replace('#include <dithering_fragment>', `
-            float d = dot(vW, uDir) - uCut;
+            float d = front(vW) - uCut;
             vec2 q = abs(fract(vW.xz / 4. - .5) - .5) * 4.;
             vec2 w = fwidth(vW.xz) * 1.1;
             float line = max(1. - smoothstep(0., w.x, q.x), 1. - smoothstep(0., w.y, q.y));
             line *= 1. - smoothstep(26., 60., length(vW.xz));
             vec3 under = uInk + line * .085;
             gl_FragColor.rgb = mix(gl_FragColor.rgb, under, step(0., d));
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, uHot, 1. - smoothstep(.05, .16, abs(d)));`);
+            if (dot(uDir, uDir) > .5) gl_FragColor.rgb = mix(gl_FragColor.rgb, uHot, 1. - smoothstep(.05, .16, abs(d)));
+            else if (uCut < 900.) {
+              // Tiles light up as they land. One clean ring runs ahead over the plan, and softer ones follow behind.
+              float r = length(vW.xz - vec2(0., 8.7)) - uCut, far = fwidth(r) + .02; vec2 cell = abs(fract((vW.xz + .012) / 1.5) - .5); float seam = smoothstep(.44, .5, max(cell.x, cell.y));
+              gl_FragColor.rgb += aura(-d, uHot) * (.35 + seam * 1.1);
+              float ring = (1. - smoothstep(.05, .05 + far, abs(r - .6))) + exp(-abs(r - .6) * 1.3) * .35 + (1. - smoothstep(.02, .02 + far, abs(r - 2.6))) * .4;
+              gl_FragColor.rgb += uHot * ring * smoothstep(0., 3., uCut) * .8 * exp(-max(uCut - 30., 0.) * .04);
+            }`);
         return;
       }
-      s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (dot(vW, uDir) > uCut) discard;');
+      s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (front(vW) > uCut) discard;')
+        .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb += aura(uCut - front(vW), uHot);');
       if (marked) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
           float kind = floor(vS.y + .5), lit = vS.x, upright = step(abs(vO.y), .5); vec3 tone = diffuseColor.rgb;
           vec2 face = abs(vO.x) > .6 ? vL.zy : vL.xy;
@@ -178,11 +191,49 @@
     }
   }
 
+  /* The glass of a car mirror, with a live view of what is behind. A small camera sits in the mirror and looks back;
+     the sky is not part of the scene, so it is filled in here. */
+  class RearView {
+    constructor({ glass, wide, high, fov, inside }, u, theme) {
+      this.glass = glass; this.inside = !!inside; this.drawn = false;
+      this.target = new T.WebGLRenderTarget(wide, high, { type: T.HalfFloatType, colorSpace: T.SRGBColorSpace }); this.target.isXRRenderTarget = true;
+      this.camera = new T.PerspectiveCamera(fov, wide / high, 0.06, 300); this.size = high * Math.tan(14 * Math.PI / 180) / Math.tan(fov * Math.PI / 360); this.q = new T.Quaternion(); this.way = new T.Vector3();
+      glass.material = new T.ShaderMaterial({
+        uniforms: { uDir: u.uDir, uCut: u.uCut, tView: { value: this.target.texture }, uLow: { value: new T.Vector3() }, uHigh: { value: new T.Vector3() }, uInside: { value: inside ? 1 : 0 } },
+        vertexShader: 'attribute float aEdge; varying vec2 vP; varying float vE; varying vec3 vW; void main(){ vP = uv; vE = aEdge; vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+        fragmentShader: `uniform sampler2D tView; uniform vec3 uDir, uLow, uHigh; uniform float uCut, uInside; varying vec2 vP; varying float vE; varying vec3 vW; ${FRONT}
+          void main(){
+            if (front(vW) > uCut) discard;
+            // Door mirrors are curved, so they squeeze in more towards the edge
+            vec2 c = vP - .5, q = .5 + c * (1. - (1. - uInside) * .16 * (1. - dot(c, c) * 2.)) * .98;
+            vec4 t = texture2D(tView, q); vec3 col = t.rgb + mix(uLow, uHigh, smoothstep(.48, 1.05, q.y)) * (1. - clamp(t.a, 0., 1.));
+            // In the cabin the street shows through the rear window, between the headrests
+            vec2 b = abs(vec2(c.x * 1.9, (c.y + .03) * 1.05)) - vec2(.84 - c.y * -.35, .38) + .2; float d = length(max(b, 0.)) - .2;
+            vec2 h = abs(vec2(abs(c.x) - .27, c.y + .42)) - vec2(.05, .2) + .045; float e = fwidth(c.y) + .004;
+            float room = max(smoothstep(-e, e, d), 1. - smoothstep(-.01, .01, length(max(h, 0.)) - .045)); col = mix(col, col * .06 + vec3(.022, .02, .026), room * uInside);
+            col *= vec3(.9, .96, 1.); col += .05 * smoothstep(.16, 0., abs(c.x * .8 - c.y + .34)); // a little of the light on the glass itself
+            float w = fwidth(vE), rim = smoothstep(.955 - w, .955, vE); col = mix(col * (1. - .35 * smoothstep(.75, .96, vE)), vec3(.5, .54, .62) * (.35 + .65 * vP.y), rim * .75);
+            gl_FragColor = vec4(col, 1.);
+          }` });
+      this.recolour(theme);
+    }
+    recolour(theme) { const { uLow, uHigh } = this.glass.material.uniforms; uLow.value.copy(rgb(theme.horizon || theme.field)); uHigh.value.copy(rgb(theme.field)); }
+    draw(renderer, scene, hide, glow, wet) {
+      const c = this.camera; this.glass.updateWorldMatrix(true, false); c.position.setFromMatrixPosition(this.glass.matrixWorld);
+      this.way.set(-1, this.inside ? -0.035 : -0.05, 0).applyQuaternion(this.glass.getWorldQuaternion(this.q)); if (this.inside) { this.way.set(-1, -0.05, 0); c.position.x -= 3; }
+      c.lookAt(this.way.add(c.position)); c.updateMatrixWorld();
+      const was = hide.map(o => o.visible), scale = glow.uScale.value, shine = wet.value, auto = renderer.shadowMap.autoUpdate;
+      hide.forEach(o => { o.visible = false; }); glow.uScale.value = this.size; wet.value = 0; renderer.shadowMap.autoUpdate = false;
+      renderer.setRenderTarget(this.target); renderer.clear(); renderer.render(scene, c); renderer.setRenderTarget(null);
+      hide.forEach((o, i) => { o.visible = was[i]; }); glow.uScale.value = scale; wet.value = shine; renderer.shadowMap.autoUpdate = auto;
+    }
+  }
+
   // Soft glows around lamps: one point each, brighter in the middle.
   function halos(points, u, color, size) {
     const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { ...u, uColor: { value: new T.Color(color) }, uSize: { value: size }, uScale: { value: 500 }, uAlpha: { value: 1 } },
       vertexShader: 'uniform float uSize, uScale; varying vec3 vW; void main(){ vW = (modelMatrix * vec4(position, 1.)).xyz; vec4 v = modelViewMatrix * vec4(position, 1.); v.z += .3; gl_Position = projectionMatrix * v; gl_PointSize = uSize * uScale / -v.z; }',
-      fragmentShader: 'uniform vec3 uColor, uDir; uniform float uCut, uAlpha; varying vec3 vW; void main(){ if (dot(vW, uDir) > uCut) discard; float d = length(gl_PointCoord - .5) * 2.; float a = pow(max(0., 1. - d), 2.6) * .55 + exp(-d * 13.) * .5; gl_FragColor = vec4(uColor, a * uAlpha * (1. - smoothstep(.85, 1., d))); }' });
+      fragmentShader: 'uniform vec3 uColor, uDir; uniform float uCut, uAlpha; varying vec3 vW;' + FRONT + ' void main(){ if (front(vW) > uCut) discard; float d = length(gl_PointCoord - .5) * 2.; float a = pow(max(0., 1. - d), 2.6) * .55 + exp(-d * 13.) * .5; gl_FragColor = vec4(uColor, a * uAlpha * (1. - smoothstep(.85, 1., d))); }' });
     const p = new T.Points(buffer({ position: [points.flat(), 3] }), m); p.frustumCulled = false; return p;
   }
   // Round pools of light on the ground beneath them.
@@ -191,7 +242,7 @@
     for (const [x, , z] of points) for (const [a, b] of [[-1, -1], [1, 1], [1, -1], [-1, -1], [-1, 1], [1, 1]]) { pos.push(x + a * r, 0.045, z + b * r); uv.push(a, b); }
     return new T.Mesh(buffer({ position: [pos, 3], uv: [uv, 2] }), new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, uniforms: { ...u, uColor: { value: new T.Color(color) }, uAlpha: { value: 1 } },
       vertexShader: 'varying vec2 vP; varying vec3 vW; void main(){ vP = uv; vW = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: 'uniform vec3 uColor, uDir; uniform float uCut, uAlpha; varying vec2 vP; varying vec3 vW; void main(){ if (dot(vW, uDir) > uCut) discard; gl_FragColor = vec4(uColor, pow(max(0., 1. - length(vP)), 1.8) * .42 * uAlpha); }' }));
+      fragmentShader: 'uniform vec3 uColor, uDir; uniform float uCut, uAlpha; varying vec2 vP; varying vec3 vW;' + FRONT + ' void main(){ if (front(vW) > uCut) discard; gl_FragColor = vec4(uColor, pow(max(0., 1. - length(vP)), 1.8) * .42 * uAlpha); }' }));
   }
 
   // Materials for the moving pieces on each building (see `alive` in js/buildings.js).
@@ -225,8 +276,8 @@
   const lineMaterial = (u, color) => new T.ShaderMaterial({
     transparent: true, depthWrite: false, uniforms: { ...u, uColor: { value: color }, uAlpha: { value: 1 } },
     vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `varying vec3 vW; uniform vec3 uDir, uColor, uHot; uniform float uCut, uAlpha;
-      void main(){ float d = dot(vW, uDir) - uCut; if (d < 0.) discard;
+    fragmentShader: `varying vec3 vW; uniform vec3 uDir, uColor, uHot; uniform float uCut, uAlpha; ${FRONT}
+      void main(){ float d = front(vW) - uCut; if (d < 0.) discard;
         gl_FragColor = vec4(mix(uHot, uColor, smoothstep(0., 3., d)), uAlpha * .8); }`
   });
 
@@ -236,7 +287,7 @@
     const m = new T.ShaderMaterial({
       uniforms: u, side: T.DoubleSide,
       vertexShader: (flies ? flightHead : '') + 'varying vec3 vW; void main(){ vec3 transformed = position;' + (flies ? flight : '') + ' vec4 w = modelMatrix * vec4(transformed, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: '#include <packing>\nvarying vec3 vW; uniform vec3 uDir; uniform float uCut; void main(){ if (dot(vW, uDir) > uCut) discard; gl_FragColor = packDepthToRGBA(gl_FragCoord.z); }'
+      fragmentShader: '#include <packing>\nvarying vec3 vW; uniform vec3 uDir; uniform float uCut;' + FRONT + ' void main(){ if (front(vW) > uCut) discard; gl_FragColor = packDepthToRGBA(gl_FragCoord.z); }'
     });
     mesh.customDepthMaterial = m;
   }
@@ -280,7 +331,12 @@
 
   /* ---------- the street ---------- */
 
+  /* The opening scene, told by `p`: along the street, up and over while it turns into a blueprint and back, down to the car
+     as it pulls up and in through the driver's door. Scrolling goes as far as HOLD, with the projects on the dashboard's screen.
+     From there to THROUGH, into that screen, it plays by itself (js/main.js). */
+  const ARRIVE = [0.6, 0.84], UNLOCK = [0.845, 0.895], DOOR = [0.89, 1.05], SHUT = [1.16, 1.28], WAKE = [1.16, 1.32], HOLD = 1.34, DRIVE = [1.35, 1.66], INTO = [1.35, 1.57], THROUGH = 1.65, LANE = 8.7;
   class Street {
+    static HOLD = HOLD; static THROUGH = THROUGH;
     constructor(canvas, projects, theme) {
       const pal = paletteOf(theme), rnd = random(7);
       this.canvas = canvas; this.theme = theme;
@@ -331,68 +387,49 @@
       const kerb = compile([4.36, 10.44].map(z => ({ g: new T.BoxGeometry(240, 0.14, 0.26).translate(0, 0.07, z), c: 'stone' })), pal);
       const kerbs = new T.Mesh(solidOf(kerb), solid.material); kerbs.receiveShadow = true; this.scene.add(kerbs);
 
-      this.car = CAR911.build(this.u, theme, CAR.studio(this.renderer), this.lines.material); this.car.position.z = 8.7; this.scene.add(this.car);
+      this.car = CAR911.build(this.u, theme, CAR.studio(this.renderer), this.lines.material, true); this.car.position.z = LANE; this.scene.add(this.car);
+      this.views = this.car.mirrors.map(m => new RearView(m, this.u, theme));
       // Lamp light, and a few real lights so the car and the shopfronts pick it up as it passes. By day they are there but off.
       this.glow = [halos(lamps, this.u, theme.warm || '#ffffff', 3.2), pools(lamps, this.u, theme.warm || '#ffffff', 3.4)]; this.scene.add(...this.glow);
       this.wake = 1;
-      this.bulbs = lamps.slice(0, 5).map(([x, y, z]) => { const l = new T.PointLight(theme.warm || '#ffffff', 26, 11, 1.7); l.position.set(x, y - 0.3, z); this.scene.add(l); return l; });
+      this.bulbs = lamps.slice(0, 5).map(([x, y, z]) => { const l = new T.PointLight(theme.warm || '#ffffff', 26, 11, 1.7); l.position.set(x, y - 0.3, z); l.userData.home = l.position.clone(); this.scene.add(l); return l; });
       this.flat = [ground, road];
+      // Sparks that rise where the wave passes as the street comes back
+      const dots = [], luck = []; for (let i = 0; i < 1500; i++) { const a = rnd() * Math.PI * 2, r = 1.5 + Math.sqrt(rnd()) * 42; dots.push(Math.cos(a) * r, 0.1, LANE + Math.sin(a) * r); luck.push(rnd()); }
+      this.sparks = new T.Points(buffer({ position: [dots, 3], luck: [luck, 1] }), new T.ShaderMaterial({
+        transparent: true, depthWrite: false, uniforms: { uCut: this.u.uCut, uHot: this.u.uHot, uTime: this.u.uTime, uScale: { value: 500 }, uDark: { value: 1 } },
+        vertexShader: `attribute float luck; uniform float uCut, uTime, uScale; varying float vA, vL;
+          void main(){ float t = (uCut - length(position.xz - vec2(0., 8.7)) - luck * 3.) / (9. + 9. * luck); vL = luck; vA = step(0., t) * step(t, 1.) * smoothstep(0., .06, t) * pow(1. - clamp(t, 0., 1.), 1.5);
+            vec3 q = position; q.y += (1. - pow(1. - clamp(t, 0., 1.), 2.)) * (2. + 8. * luck * luck); q.x += sin(uTime * 1.5 + luck * 50.) * .25;
+            vec4 v = modelViewMatrix * vec4(q, 1.); gl_Position = projectionMatrix * v; gl_PointSize = vA <= 0. ? 0. : (.2 + .42 * fract(luck * 7.)) * uScale / -v.z; }`,
+        fragmentShader: `uniform vec3 uHot; uniform float uDark; varying float vA, vL; void main(){ float d = length(gl_PointCoord - .5) * 2., a = (pow(max(0., 1. - d), 2.) + exp(-d * 8.)) * vA; if (a < .01) discard;
+          vec3 c = mix(vec3(.25, .7, 1.), vec3(.62, .35, 1.), step(.5, fract(vL * 13.))); gl_FragColor = vec4(mix(c, mix(c, vec3(1.), .6), exp(-d * 5.) * uDark), min(a * 1.3, 1.)); }` }));
+      this.sparks.frustumCulled = false; this.sparks.visible = false; this.sparks.material.blending = theme.dark ? T.AdditiveBlending : 1; this.scene.add(this.sparks);
 
-      const count = small() ? 9000 : 20000, seeds = new Float32Array(count), frame = new Float32Array(count * 3);
-      // Where the dust ends up: spread along the beams of a big open lattice.
-      for (let i = 0; i < count; i++) {
-        seeds[i] = rnd();
-        const free = Math.floor(rnd() * 3), size = [44, 24, 44], from = [-19, -5, -38];
-        for (let a = 0; a < 3; a++) { const v = rnd() * size[a]; frame[i * 3 + a] = from[a] + (a === free ? v : Math.round(v / 4) * 4) + (rnd() - 0.5) * 0.07; }
-      }
-      this.dust = new T.Points(buffer({ position: [sample(all.edges, count, rnd), 3], seed: [seeds, 1], frame: [frame, 3] }), new T.ShaderMaterial({
-        transparent: true, depthWrite: false,
-        uniforms: { uBurst: { value: 0 }, uTime: { value: 0 }, uSize: { value: 1 }, uColor: { value: rgb(theme.line) }, uHot: this.u.uHot },
-        vertexShader: `attribute float seed; attribute vec3 frame; uniform float uBurst, uTime, uSize; varying float vS; varying float vA;
-          void main(){ vec3 p = position; float b = uBurst * uBurst * (.35 + seed) * 1.6;
-            float a = seed * 40. + p.y * .35 + uTime * .12;
-            p += b * vec3(sin(a * 1.7 + p.z) * 15., 2. + cos(a) * 9. + seed * 6., cos(a * 1.3 + p.x * .2) * 17.);
-            p = mix(p, frame, smoothstep(.3 + seed * .25, .55 + seed * .25, uBurst));
-            vec4 v = viewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * v; vS = seed;
-            vA = smoothstep(0., .12, uBurst) * smoothstep(1.5, 7., -v.z);
-            gl_PointSize = clamp(uSize * (.5 + seed) / -v.z, 1., 5.); }`,
-        fragmentShader: `uniform vec3 uColor, uHot; varying float vS, vA;
-          void main(){ if (length(gl_PointCoord - .5) > .5) discard; gl_FragColor = vec4(vS > .88 ? uHot : uColor, vA * (.45 + vS * .5)); }`
-      }));
-      this.dust.frustumCulled = false;
-      const beams = [];
-      for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) {
-        const y = -5 + j * 4, u = -19 + i * 4, v = -38 + j * 4;
-        if (j < 7) beams.push(u, y, -38, u, y, 6, -19, y, -38 + i * 4, 25, y, -38 + i * 4);
-        beams.push(u, -5, v, u, 19, v);
-      }
-      this.frame = new T.LineSegments(buffer({ position: [beams, 3] }), new T.ShaderMaterial({
-        transparent: true, depthWrite: false, uniforms: { uColor: { value: rgb(theme.line) }, uAlpha: { value: 0 } },
-        vertexShader: 'varying float vD; void main(){ vec4 v = viewMatrix * vec4(position, 1.); vD = -v.z; gl_Position = projectionMatrix * v; }',
-        fragmentShader: 'uniform vec3 uColor; uniform float uAlpha; varying float vD; void main(){ gl_FragColor = vec4(uColor, uAlpha * (1. - smoothstep(8., 48., vD)) * .55); }'
-      }));
-      this.scene.add(ground, road, solid, this.lines, this.dust, this.frame);
+      this.scene.add(ground, road, solid, this.lines);
       this.sun = makeSun(this.scene, small() ? 1024 : 2048, this.half + 12, theme.light);
       this.ray = new T.Raycaster(); this.v = new T.Vector3(); this.time = 0;
-      this.resize(); prepare(this);
+      this.car.inside.screen.draw(theme, 0, 0); this.car.inside.dials.draw(theme, 0);
+      this.resize(); prepare(this, [this.car.inside.room, this.sparks]);
     }
 
     recolour(theme) {
+      this.sparks.material.blending = theme.dark ? T.AdditiveBlending : 1; this.sparks.material.uniforms.uDark.value = theme.dark ? 1 : 0;
       tintShared(this.u, theme); recolour(this, theme, theme.wet || 0);
       const warm = theme.warm || '#ffffff', line = rgb(theme.line), [ground, road] = this.flat;
       this.scene.fog.color.set(theme.horizon || theme.field); ground.material.color.set(theme.ground); road.material.color.set(theme.road);
-      for (const o of [this.lines, this.dust, this.frame]) o.material.uniforms.uColor.value.copy(line);
+      this.lines.material.uniforms.uColor.value.copy(line);
       for (const o of this.glow) o.material.uniforms.uColor.value.set(warm);
       for (const l of this.bulbs) l.color.set(warm);
       for (const p of this.paints) tintLive(p, theme);
-      this.car.recolour(theme);
+      this.car.recolour(theme); for (const v of this.views) v.recolour(theme);
     }
 
     resize() {
       const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return;
       this.w = w; this.h = h;
       const ratio = this.renderer.getPixelRatio(); this.renderer.setSize(w, h, false); this.mirror.resize(w * ratio, h * ratio);
-      this.glow[0].material.uniforms.uScale.value = h * ratio;
+      this.glow[0].material.uniforms.uScale.value = this.sparks.material.uniforms.uScale.value = h * ratio;
       const aspect = this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
       this.tall = aspect < 0.9;
       // Far enough back to frame the whole street; phones frame the left half and then travel.
@@ -406,46 +443,88 @@
         [0.00, [shift, 2.4, d], [shift, t ? d * tan * 0.28 : d * tan * 0.42, 0]],
         [0.10, [shift, 2.8, d * 0.97], [shift, t ? d * tan * 0.26 : d * tan * 0.38, 0]],
         [0.28, [-9 * s, t ? 11 : 8.2, t ? 52 : 37 * Math.max(1, s)], [t ? -5 : -3, 3.4, 0]],
-        [0.48, [-21 * s, t ? 46 : 31, t ? 50 : 34 * Math.max(1, s)], [-1, t ? -6 : -0.5, 3]],
-        [0.66, [4 * s, t ? 44 : 25, t ? 46 : 33 * Math.max(1, s)], [2 * s, t ? -4 : 0.5, 2]],
-        [0.84, [13 * s, 11, t ? 34 : 25], [5 * s, 4.5, 0]],
-        [1.00, [2, 7.4, 11], [-1, 7, -8]]
+        [0.47, [-21 * s, t ? 46 : 31, t ? 50 : 34 * Math.max(1, s)], [-1, t ? -6 : -0.5, 3]],
+        [0.62, [4 * s, t ? 44 : 25, t ? 46 : 33 * Math.max(1, s)], [2 * s, t ? -4 : 0.5, 2]]
       ];
-      this.dust.material.uniforms.uSize.value = h * this.renderer.getPixelRatio() * 0.1;
+      // From there one unbroken move: position, what it looks at, lens. The car stands at x = 0.
+      const K = CAR.parts.SCALE, at = ([x, y, z]) => [x * K, y * K, LANE + z * K], { WIDE, HIGH, TILT, SPOT, EYE } = COCKPIT, spot = at(SPOT), eye = at(EYE), LENS = 30;
+      const lens = v => t ? Math.min(92, 2 * Math.atan(Math.tan(v * Math.PI / 360) * 1.75) * 180 / Math.PI) : v;
+      const away = Math.min(HIGH, WIDE / aspect) * K * 0.95 / 2 / Math.tan(LENS * Math.PI / 360), last = this.path[4];
+      const keys = [
+        [0.62, ...last[1], ...last[2], 28], [0.635, ...last[1], ...last[2], 28],
+        [0.80, 8.6, 2.3, 18.4, -0.4, 1.5, LANE, lens(30)],
+        [0.90, 0.6, 2, 16.6, 0, 1.25, LANE + 0.6, lens(30)],
+        [1.00, -1.5, 2.95, 13.3, 0.1, 0.95, LANE + 0.6, lens(38)],
+        [1.09, -0.45, 1.66, 10.6, 0.85, 1.12, LANE + 0.12, lens(50)],
+        [1.19, eye[0] - 0.08, eye[1] + 0.04, eye[2] + 0.04, 1, 1.2, LANE + 0.2, lens(60)],
+        [HOLD, eye[0], eye[1], eye[2] - 0.2, 1, 1.24, LANE + 0.06, lens(54)],
+        [1.39, eye[0] - 0.05, eye[1] + 0.02, eye[2] - 0.22, 1, 1.24, LANE + 0.05, lens(62)], // it draws back for a moment before it dives
+        [1.56, spot[0] - Math.cos(TILT) * away * 1.5, spot[1] + Math.sin(TILT) * away * 1.5 + 0.02, spot[2] + 0.05, ...spot, LENS * 1.25],
+        [THROUGH, spot[0] - Math.cos(TILT) * away, spot[1] + Math.sin(TILT) * away, spot[2], ...spot, LENS]
+      ];
+      this.route = [1, 2, 3, 4, 5, 6, 7].map(i => CAR.curve(keys.map(k => [k[0], k[i]])));
     }
+
+    // How far the car has gone since you got in. It pulls away as the screen comes nearer.
+    driven(p) { return 44 * Math.pow(span(p, ...DRIVE), 2); }
 
     update(p, dt) {
       this.time += dt;
-      const path = this.path; let i = 0;
-      while (i < path.length - 2 && p > path[i + 1][0]) i++;
-      const [a, A, At] = path[i], [b, B, Bt] = path[i + 1], t = ease(span(p, a, b)), mix = (m, n, k) => m[k] + (n[k] - m[k]) * t;
-      this.camera.position.set(mix(A, B, 0), mix(A, B, 1), mix(A, B, 2));
-      this.camera.lookAt(mix(At, Bt, 0), mix(At, Bt, 1), mix(At, Bt, 2));
+      const path = this.path, cam = this.camera; let lens = 28;
+      if (p > 0.62) {
+        const [x, y, z, tx, ty, tz, f] = this.route.map(f => f(p)), on = this.driven(p); cam.position.set(x + on, y, z); cam.lookAt(tx + on, ty, tz); lens = f;
+      } else {
+        let i = 0; while (i < path.length - 2 && p > path[i + 1][0]) i++;
+        const [a, A, At] = path[i], [b, B, Bt] = path[i + 1], t = ease(span(p, a, b)), mix = (m, n, k) => m[k] + (n[k] - m[k]) * t;
+        cam.position.set(mix(A, B, 0), mix(A, B, 1), mix(A, B, 2)); cam.lookAt(mix(At, Bt, 0), mix(At, Bt, 1), mix(At, Bt, 2));
+      }
+      const close = p > 1.04 ? 0.04 : p > 0.9 ? 0.15 : 0.5; // how near things may come before they are cut off
+      if (cam.fov !== lens || cam.near !== close) { cam.fov = lens; cam.near = close; cam.updateProjectionMatrix(); }
 
       // The sun climbs as you scroll, so the shadows shorten.
       const day = span(p, 0, 0.4);
       this.sun.position.set(-46 + day * 22, 15 + day * 26, 30 - day * 4);
 
-      const edge = this.half + 46, sweep = -edge + span(p, 0.4, 0.66) * edge * 2;
-      this.u.uCut.value = p < 0.4 ? 999 : p > 0.66 ? -999 : -sweep;
-      const burst = span(p, 0.72, 1);
-      this.dust.material.uniforms.uBurst.value = burst; this.dust.material.uniforms.uTime.value = this.time;
-      this.dust.visible = burst > 0;
-      this.lines.visible = this.car.lines.visible = p > 0.4 && burst < 0.5;
-      this.lines.material.uniforms.uAlpha.value = 1 - span(burst, 0.05, 0.45);
-      this.frame.material.uniforms.uAlpha.value = span(burst, 0.62, 0.92); this.frame.visible = burst > 0.62;
+      // Blueprint: it spreads from left to right behind a straight line. Then the street is put together again, block by block, in a wave from where the car will stop.
+      const edge = this.half + 46, gone = span(p, 0.36, 0.5), back = span(p, 0.575, 0.74), wave = p > 0.54;
+      this.u.uDir.value.set(wave ? 0 : -1, 0, 0); this.sparks.visible = back > 0 && back < 1;
+      this.u.uCut.value = p < 0.36 || back === 1 ? 999 : gone < 1 ? edge - gone * edge * 2 : back > 0 ? 62 * Math.pow(back, 1.35) + 130 * Math.pow(back, 7) - 1 : -999;
+      this.plan = gone * (1 - back);
+      this.lines.visible = this.car.lines.visible = gone > 0 && back < 1;
       this.u.uTime.value = this.time; for (const tick of this.live) tick(this.time);
       // At dusk the lights come on one window at a time: `wake` runs from 0 to 1.
       const dark = !!this.theme.dark, on = clamp(this.wake = Math.min(1, this.wake + dt / 1.5)); this.u.uPower.value = dark ? on : 1;
-      this.car.lights.visible = this.car.shade.visible = p < 0.4;
+      this.car.lights.visible = this.car.shade.visible = this.plan === 0;
       for (const o of this.glow) { o.visible = dark; o.material.uniforms.uAlpha.value = on; }
-      for (const l of this.bulbs) l.intensity = dark ? 26 * on * (1 - span(p, 0.6, 0.66)) : 0;
-      const run = this.half + 20, speed = 5.2;
-      this.car.position.x = ((this.time * speed + run * 0.72) % (run * 2)) - run;
-      this.car.shell.position.y = Math.sin(this.time * 7) * 0.008; this.car.roll(dt * speed);
-      const wet = this.mirror.wet > 0 && p < 0.66;
-      if (wet) this.mirror.draw(this.renderer, this.scene, this.camera, [...this.flat, this.dust, this.lines, this.frame, this.car.lights, this.car.shade, this.glow[1]]);
-      this.renderer.shadowMap.autoUpdate = !wet;
+      for (const l of this.bulbs) l.intensity = dark ? 26 * on * (1 - this.plan) : 0;
+      // The car drives past over and over. As the camera rises it speeds away, then comes back to stop in front of it.
+      const run = this.half + 20, speed = 5.2, car = this.car, parked = p > 0.57, ride = span(p, ...ARRIVE);
+      const x = parked ? -54 * Math.pow(1 - ride, 2.4) + this.driven(p) : ((this.time * speed + run * 0.72) % (run * 2)) - run + 130 * Math.pow(span(p, 0.4, 0.57), 2);
+      car.roll(parked ? (this.was === undefined ? 0 : x - this.was) : dt * speed); this.was = parked ? x : undefined;
+      car.position.x = x; car.shell.position.y = parked ? 0 : Math.sin(this.time * 7) * 0.008; car.shell.rotation.z = parked ? -0.011 * Math.sin(Math.PI * span(ride, 0.55, 1)) : 0;
+      // It unlocks with two blinks of the lamps and the strips on the mirrors, which blink again as it pulls out
+      const blink = Math.pow(Math.sin(Math.PI * 2 * span(p, ...UNLOCK)), 2); car.brightness((dark ? 1 : 0.6) * (1 + 2.2 * blink));
+      car.signal(Math.max(blink, p > SHUT[1] && p < DRIVE[1] - 0.1 ? Math.round(this.time * 1.5 % 1) : 0));
+
+      // Its door, the light inside and the two screens
+      const inside = p > 0.85, wake = span(p, ...WAKE), lamp = this.bulbs[this.bulbs.length - 1];
+      car.enter(inside); car.door(ease(span(p, ...DOOR)) * (1 - ease(span(p, ...SHUT)))); car.beam(span(p, 0.93, 1.02) * (1 - span(p, 1.06, 1.14)) * (dark ? 0.95 : 0.6));
+      if (inside) {
+        // The lamp in the roof comes on with the door and dims once it is shut, when the light round the cabin takes over.
+        lamp.position.set(-0.1 + this.driven(p), 1.78, LANE); lamp.intensity = (dark ? 4.6 : 3.4) * span(p, 0.88, 0.96) * (1 - 0.55 * span(p, 1.25, 1.38)); lamp.distance = 5;
+        car.inside.settle(ease(span(p, 1.14, 1.3))); car.inside.ambience(span(p, 1.0, 1.3), this.time, this.theme.accent, dark ? 1 : 0.7);
+        car.inside.screen.draw(this.theme, wake, span(p, ...INTO)); car.inside.dials.draw(this.theme, span(p, 1.14, 1.33));
+      } else if (lamp) { lamp.position.copy(lamp.userData.home); lamp.distance = 11; }
+      const wet = this.mirror.wet > 0 && this.plan < 1 && p < 1.48;
+      // Seen through the windscreen, the reflections can be a few frames old.
+      this.turn = (this.turn || 0) + 1;
+      if (wet && (p < 1.1 || this.turn % (p < DRIVE[0] ? 4 : 2) === 0)) this.mirror.draw(this.renderer, this.scene, this.camera, [...this.flat, this.lines, this.car.lights, this.car.shade, this.glow[1]]);
+      // The car's own mirrors take turns, one small picture every other frame
+      if (p > 0.74 && p < 1.48 && (this.turn % 2 || p > DRIVE[0])) {
+        const list = this.views.filter(v => v.inside ? p > 1.04 : true), view = list[(this.next = (this.next || 0) + 1) % list.length];
+        view?.draw(this.renderer, this.scene, [...this.views.map(v => v.glass), this.car.lights, this.car.shade, this.lines, ...(view.inside ? [this.car] : [])], this.glow[0].material.uniforms, this.mirror.uniforms.uWet);
+      }
+      this.renderer.shadowMap.autoUpdate = (!wet && p < 1.1) || p > SHUT[0]; // while you get in, nothing that casts a shadow moves
       this.renderer.render(this.scene, this.camera); this.renderer.shadowMap.autoUpdate = true;
     }
 
@@ -454,6 +533,14 @@
       const d = this.camera.getWorldDirection(this.v); d.y = 0; d.normalize().multiplyScalar(300).add(this.camera.position); d.y = 0;
       return clamp((1 - d.project(this.camera).y) / 2);
     }
+
+    // Where a part of the dashboard's screen is in the window: its four corners, clockwise from the top left. x, y, w and h from 0 to 1.
+    onScreen({ x, y, w, h }) {
+      const { WIDE, HIGH } = COCKPIT, at = this.car.inside.screen.place; at.updateWorldMatrix(true, false);
+      return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([a, b]) => { const v = this.v.set((a - .5) * WIDE, (.5 - b) * HIGH, 0).applyMatrix4(at.matrixWorld).project(this.camera); return [(v.x + 1) / 2 * this.w, (1 - v.y) / 2 * this.h]; });
+    }
+    // The first project on that screen, as it opens
+    opening(p) { return this.car.inside.screen.first(span(p, ...INTO)); }
 
     // Screen position of a building's roof, for its label.
     place(i) {
@@ -562,7 +649,7 @@
       const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return;
       const ratio = this.renderer.getPixelRatio(); this.renderer.setSize(w, h, false); this.mirror.resize(w * ratio, h * ratio);
       this.camera.aspect = w / h;
-      const phone = innerWidth <= 820, d = Math.max(phone ? 46 : 36, (phone ? 34 : 33) / Math.min(1, w / h));
+      const phone = upright(), d = Math.max(phone ? 46 : 36, (phone ? 34 : 33) / Math.min(1, w / h));
       // Leave room on the left for the app screen.
       this.camera.setViewOffset(w, h, -w * (phone ? 0.22 : 0.17), h * (phone ? 0.01 : 0.03), w, h);
       this.camera.position.set(0, 9.5, d); this.camera.lookAt(0, 4.6, 0); this.camera.updateProjectionMatrix();
@@ -571,14 +658,15 @@
 
     // Leaving: the building bursts into its parts. Between: the dust spins like a storm.
     // Arriving: a blueprint forms, then the parts drop into it from the ground up.
-    update(active, dt) {
-      this.time += dt;
+    update(active, real) {
+      const dt = real * 2.7; // how fast one building makes way for the next: about a second
+      this.time += real;
       if (active !== this.active) { this.way = active > this.active ? 1 : -1; this.active = active; }
       if (this.still) { this.shown = active; this.built = this.cover = 1; }
       else if (this.shown !== this.active) {
         if (this.blast === 0) { this.energy = 1; if (this.built > 0.5) this.pos.set(this.items[this.shown].points); }
         this.blast = Math.min(1, this.blast + dt * (this.built > 0 ? 2 : 5));
-        if (this.blast === 1 && this.cover < 0.01) { this.shown = this.active; this.blast = this.built = 0; this.wait = 0.75; }
+        if (this.blast === 1 && this.cover < 0.01) { this.shown = this.active; this.blast = this.built = 0; this.wait = 0.42; }
       } else if (this.blast > 0) this.blast = Math.max(0, this.blast - dt * 3);
       else if ((this.wait -= dt) < 0) this.built = Math.min(1, this.built + dt * 0.62);
 
@@ -610,7 +698,7 @@
       this.dust.visible = !this.still && (leaving || this.built < 0.7);
       this.floor.material.opacity = this.depth * span(this.cover, 0.5, 1);
 
-      if (!this.held) { this.turn += this.spin; this.spin *= Math.exp(-dt * 4); }
+      if (!this.held) { this.turn += this.spin; this.spin *= Math.exp(-real * 4); }
       // One full turn of the storm, easing back to the front as the parts land.
       this.pivot.rotation.y = this.turn + (this.still ? 0 : Math.sin(this.time * 0.35) * 0.22) + this.way * this.energy * 2.4 * (leaving ? ease(this.blast) : 1);
       const zoom = 1 - 0.16 * this.energy * (leaving ? ease(this.blast) : 1);

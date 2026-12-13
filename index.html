@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Dev Kimeli</title>
-<meta name="claude:search" content="A software portfolio website shown as a 3D street where every project is a building. Scroll to watch the street turn from solid to blueprint to particles; each project then explodes and rebuilds piece by piece. Frosted glass lettering and floating app screens on night indigo, with a daylight mode. A BMW-style coupe drives through. On the last page a crane builds your project on an empty plot.">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="claude:search" content="A software portfolio website shown as a 3D street where every project is a building. Scroll to watch the street turn from solid to blueprint and back, then get into a car whose dashboard opens the projects; each project then explodes and rebuilds piece by piece. Frosted glass lettering and floating app screens on night indigo, with a daylight mode. A BMW-style coupe drives through. On the last page a crane builds your project on an empty plot.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Software projects by Dev Kimeli: Android, desktop and web.">
 <meta name="theme-color" content="#171452">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -23,7 +23,7 @@
 
 <header>
   <a class="brand" href="#top" aria-label="Back to the top"></a>
-  <nav aria-label="Main"><a href="#projects">Projects</a><a href="#stack">Stack</a><a href="#contact">Contact</a></nav>
+  <nav aria-label="Main"><a href="#projects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6.500v6.500H4zM13.500 4H20v6.500h-6.500zM4 13.500h6.500V20H4zM13.500 13.500H20V20h-6.500z"/></svg>Projects</a><a href="#stack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500l8.500 4.500-8.500 4.500L3.500 8zM3.500 12l8.500 4.500 8.500-4.500M3.500 16l8.500 4.500 8.500-4.500"/></svg>Stack</a><a href="#contact"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11.500h-8.500L7 20.500v-4H4zM8 9.500h8M8 12.500h5"/></svg>Contact</a></nav>
   <button class="mode" type="button"><span class="dial" aria-hidden="true"><i class="specks"></i><i class="puff"></i><i class="knob"><svg class="day" viewBox="0 0 44 44"><path stroke="#ff8a00" stroke-width="4.600" stroke-linecap="round" d="M22 3v4.500M22 36.500V41M3 22h4.500M36.500 22H41M8.600 8.600l3.200 3.200M32.200 32.200l3.200 3.200M8.600 35.400l3.200-3.200M32.200 11.800l3.200-3.200"/><circle cx="22" cy="22" r="10.500" fill="#ffdc2e" stroke="#ff8a00" stroke-width="2"/></svg><svg class="night" viewBox="0 0 44 44"><path fill="#fffbe0" d="M27.500 4.500a18 18 0 1 0 12 24.200A15.200 15.200 0 0 1 27.500 4.500z"/></svg></i></span></button>
 </header>
 
@@ -43,23 +43,25 @@
     </div>
   </section>
 
-  <section class="statement skyline"><p></p></section>
-
   <section id="projects" class="projects">
     <h2></h2>
-    <p class="note"></p>
     <div class="walk">
       <div class="panel">
         <div class="ring"></div>
         <div class="field"></div>
         <canvas id="exhibit" tabindex="0" role="img"></canvas>
         <div class="float"></div>
+        <div class="steps" aria-hidden="true"></div>
         <div class="title" aria-hidden="true"></div>
         <p class="hint">Drag to turn</p>
       </div>
       <div class="list"></div>
+      <p class="note"></p>
     </div>
+    <i class="glint" aria-hidden="true"></i>
   </section>
+
+  <section class="statement skyline"><p></p></section>
 
   <section id="stack" class="stack">
     <div class="tower" aria-hidden="true"><div class="pile"></div></div>
@@ -78,13 +80,14 @@
 <script src="js/glass.js"></script>
 <script src="js/shatter.js"></script>
 <script src="js/screens.js"></script>
+<script src="js/logos.js"></script>
 <script src="js/page.js"></script>
 <script src="js/loader.js"></script>
 <script src="js/message.js"></script>
 <script>
   // Show the page first, then bring in the 3D.
   requestAnimationFrame(() => setTimeout(() => {
-    for (const src of ['vendor/three.min.js', 'js/buildings.js', 'js/car.js', 'js/car911.js', 'js/scene.js', 'js/computer.js', 'js/contacts.js', 'js/site.js', 'js/main.js']) {
+    for (const src of ['vendor/three.min.js', 'js/buildings.js', 'js/car.js', 'js/car911.js', 'js/scene.js', 'js/cockpit.js', 'js/computer.js', 'js/contacts.js', 'js/leap.js', 'js/site.js', 'js/main.js']) {
       const s = document.createElement('script'); s.src = src; s.async = false; document.body.append(s);
     }
   }));

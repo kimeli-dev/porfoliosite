@@ -36,17 +36,17 @@
 
   const opening = $('.opening'), stage = $('.stage'), h1 = $('h1'), sun = $('.sun'), sky = $('.sky'), clouds = $('.clouds'), intro = $('.intro'), skip = $('.skip');
   const script = (where, times) => $$(where + ' .story p').map((el, i) => ({ el, chars: [...el.querySelectorAll('i')], at: times[i] }));
-  const story = script('.stage', [[.17, .25, .36, .4], [.5, .62, .7, .74], [.79, .87, .97, 1.01]]), plotStory = script('.plot', [[.02, .07, .14, .17], [.22, .31, .46, .5], [.64, .69, .75, .79]]);
+  const story = script('.stage', [[.17, .25, .34, .37], [.39, .46, .51, .54], [.545, .575, .612, .64]]), plotStory = script('.plot', [[.02, .07, .14, .17], [.22, .31, .46, .5], [.59, .63, .69, .712]]);
   const statement = $('.statement'), said = [...statement.querySelectorAll('i')];
-  const labels = $$('.labels button'), articles = $$('article'), field = $('.field'), panel = $('.panel');
-  const plot = $('.plot'), contact = $('.contact'), pile = $('.pile'), stack = $('.stack'), ring = $('.ring'), title = $('.title'), float = $('.float'), screens = $$('.screen');
+  const labels = $$('.labels button'), articles = $$('article'), stops = $$('.stop'), field = $('.field'), panel = $('.panel');
+  const page = $('.projects'), glint = $('.glint'), plot = $('.plot'), contact = $('.contact'), pile = $('.pile'), stack = $('.stack'), ring = $('.ring'), title = $('.title'), float = $('.float'), screens = $$('.screen'), steps = $$('.steps i');
   if (!calm) panel.addEventListener('pointermove', e => {
     const r = panel.getBoundingClientRect();
     float.style.setProperty('--ry', ((e.clientX - r.left) / r.width - .5) * 22 + 'deg'); float.style.setProperty('--rx', (.5 - (e.clientY - r.top) / r.height) * 16 + 'deg');
   });
   const plate = plain ? null : new Glass(title);
   const shatter = plain ? null : new Shatter(h1);
-  const setTitle = () => plate?.set([projects[Math.max(0, active)].name], title.clientWidth * .995, Math.min(innerWidth <= 820 ? 58 : 112, panel.clientHeight * .2), 'start');
+  const setTitle = () => plate?.set([projects[Math.max(0, active)].name], title.clientWidth * .995, Math.min(upright() ? 58 : 112, panel.clientHeight * .2), 'start');
   if (!calm) root.classList.add('moving');
 
   // Light letters up in order; the newest few carry the highlight colour.
@@ -55,11 +55,44 @@
     chars.forEach((c, i) => { const k = clamp((n - i) / 8); c.style.opacity = floor + (1 - floor) * k; c.style.color = k > 0 && k < 1 ? hot : ''; });
   };
 
-  const resize = () => { fitNames(); shatter?.set(); for (const k in scenes) scenes[k]?.resize(); setTitle(); };
-  let timer, active = -1;
+  // The projects share one screen and change places after a short scroll. Where the words don't fit on it, they follow each other down the page instead.
+  let swift = false, pitch = 1, ride = 1, lead = 0; // ride: the scroll as far as the dashboard, lead: from there to the first project
+  const arrange = () => {
+    root.classList.toggle('swift', swift = !calm && !plain);
+    // Positions before any movement: from the top of the first line to the bottom of the last
+    const tall = a => { const k = [...a.children].filter(c => c.tagName !== 'H3'), end = k[k.length - 1]; return end.offsetTop + end.offsetHeight - k[0].offsetTop; };
+    const space = a => { const c = getComputedStyle(a); return a.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom); };
+    if (swift && articles.some(a => tall(a) > space(a) + 1)) root.classList.toggle('swift', swift = false);
+    if (swift) pitch = stops.length > 1 ? stops[1].offsetTop - stops[0].offsetTop : 1;
+    ride = Math.max(1, page.offsetTop - opening.offsetTop); lead = stops[0].offsetTop;
+  };
+  const resize = () => { fitNames(); shatter?.set(); arrange(); for (const k in scenes) scenes[k]?.resize(); setTitle(); fitCards(); };
+  // On a small screen each app card takes the space between the menu and the project's name, and no more.
+  const fitCards = () => {
+    const short = upright() || innerHeight <= 500, tight = upright() && panel.clientHeight < 300; root.classList.toggle('fitted', short); root.classList.toggle('tight', tight);
+    float.style.top = ''; if (!short) return;
+    const roof = !upright() ? 60 : tight ? 10 : 58, floor = panel.clientHeight - parseFloat(getComputedStyle(title).bottom) - Math.min(upright() ? 58 : 112, panel.clientHeight * .2) * .96;
+    float.style.top = (roof + floor) / 2 + 'px'; screens.forEach(s => s.style.setProperty('--k', Math.max(.45, Math.min(1, (floor - roof) / (s.offsetHeight || 1) * .97)).toFixed(3)));
+  };
+  let timer, active = -1, way = 1, rolling = 0;
+  // The name on the panel: the old letters roll away, the new ones roll in.
+  const roll = () => {
+    if (calm || !plate) return setTitle();
+    const turn = ++rolling, start = performance.now(), first = !plate.edge.childElementCount, from = way; let fresh = first; if (first) setTitle();
+    const step = now => {
+      if (turn !== rolling) return;
+      const t = now - start, out = first ? 1 : clamp(t / 170);
+      if (out < 1) plate.roll(out, from, true);
+      else { if (!fresh) { fresh = true; setTitle(); } plate.roll(clamp((t - (first ? 0 : 170)) / 560), from, false); if (t > (first ? 560 : 730)) return; }
+      requestAnimationFrame(step);
+    };
+    step(start);
+  };
   addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(resize, 60); });
 
-  labels.forEach((b, i) => b.addEventListener('click', () => articles[i].scrollIntoView()));
+  labels.forEach((b, i) => b.addEventListener('click', () => stops[i].scrollIntoView()));
+  // Reaching a project by keyboard brings it up.
+  articles.forEach((a, i) => a.addEventListener('focusin', () => { if (swift && (i !== active || dive < 1)) { errand = true; stops[i].scrollIntoView(); } }));
   let near = -1;
   if (!plain) {
     stage.addEventListener('pointermove', e => {
@@ -70,7 +103,7 @@
     stage.addEventListener('click', e => {
       if (e.target.closest('a, button') || p > .42) return;
       const r = stage.getBoundingClientRect(), i = scenes.street.pick(e.clientX - r.left, e.clientY - r.top);
-      if (i >= 0) articles[i].scrollIntoView();
+      if (i >= 0) stops[i].scrollIntoView();
     });
   }
 
@@ -86,8 +119,9 @@
     el.addEventListener('blur', () => hover(false));
   });
 
-  let p = 0, then = 0, built = calm ? 1 : 0, began = false, ticked = 0, hurry = false;
+  let p = 0, then = 0, built = calm ? 1 : 0, ticked = 0, hurry = false;
   $$('a[href="#contact"]').forEach(a => a.addEventListener('click', () => { hurry = true; }));
+  const film = $('.stick'), tale = {}; // where the closing scene is, see Site.follow
   for (const type of ['wheel', 'touchmove']) addEventListener(type, () => { hurry = false; }, { passive: true });
   const seen = r => r.bottom > 0 && r.top < innerHeight;
 
@@ -99,16 +133,69 @@
     }
   };
 
+  /* Into the car's screen. Once the dashboard is there, the next bit of scrolling sets off the dive, which plays by itself: the first
+     project opens on the screen, the page with the projects comes out of it, lying exactly on the glass, and grows until it fills the
+     window. Scrolling back plays it the other way round. While it plays, the scroll position is put where the dive will end. */
+  let dive = 0, inside = false, edge = 0, errand = false, fresh = true, hand = -9e9, clock = 0, landed = -9e9; // errand: on the way to somewhere in particular; hand: when the visitor last scrolled
+  $$('a[href^="#"], .labels button').forEach(a => a.addEventListener('click', () => { errand = true; }));
+  const turn = on => { inside = on; edge = -opening.getBoundingClientRect().top - ride; };
+  const moves = ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', ' '];
+  for (const type of ['wheel', 'touchmove', 'keydown']) addEventListener(type, e => {
+    if (type === 'keydown') { if (e.key === 'Home' || e.key === 'End') errand = true; if (!moves.includes(e.key)) return; }
+    const now = performance.now(), running = now - hand < 120; hand = now; // running: still the same scroll that set it off
+    if (!errand && type === 'wheel' && inside && dive >= 1 && running && now - landed < 600 && e.deltaY > 0) return e.preventDefault();
+    if (errand || dive <= 0 || dive >= 1) { errand = false; return; }
+    if (e.cancelable) e.preventDefault(); // one scroll is enough, the rest of it would run on into the projects
+    const by = e.deltaY || 0; if (Math.abs(by) > 4 && by > 0 !== inside) turn(by > 0);
+  }, { passive: false });
+  const jump = y => scrollTo({ top: ride + opening.offsetTop + y, behavior: 'instant' });
+  // Moves the dive on, and returns how far the page is past the dashboard.
+  const plunge = (dt, vh) => {
+    let s = -opening.getBoundingClientRect().top - ride;
+    if (calm) { dive = 1; return s; }
+    const least = vh * .05;
+    if (inside) { edge = Math.max(edge, s); if (s < Math.min(lead * .7, edge - least)) turn(false); }
+    else { edge = Math.min(edge, s); if (s > Math.max(least, edge + least)) turn(true); }
+    if (fresh) { fresh = false; dive = inside ? 1 : 0; return s; } // opened in the middle of the page
+    // In real seconds, slower in than out. A scroll by hand is held at the first project; a jump to elsewhere hurries the dive along.
+    const now = performance.now(), real = dt && Math.min(.1, (now - clock) / 1000), held = !errand && now - hand < 4000, before = dive, goal = inside ? lead : 0; clock = now;
+    const over = held && inside ? 0 : inside ? s - lead - pitch * 2 : -s - vh * .1;
+    dive = clamp(dive + (inside ? real / 2.1 : -real / 1.5) * (1 + 10 * Math.max(0, over) / vh)); if (inside && !held && s > vh * 1.3) dive = 1; // the stage is only pinned for 1.4 screens past the dashboard (.opening in style.css)
+    if (dive === 1 && before < 1) landed = now;
+    if (held && before !== dive && (inside || dive < .3 && s > 0) && Math.abs(s - goal) > 1) { jump(goal); edge = s = goal; }
+    return s;
+  };
+  // Lays the page over the part of the car's screen that the first project takes up.
+  const lay = (street, s, vh) => {
+    const show = span(dive, .3, .46); page.classList.toggle('away', show <= 0); page.classList.toggle('diving', show > 0 && dive < 1);
+    if (show <= 0 || dive >= 1 || !street?.ready) { if (page.style.transform) page.style.cssText = ''; return; }
+    const w = root.clientWidth, t = street.opening(p), k = ease(span(dive, upright() ? .46 : .66, 1)), mix = (a, b) => a + (b - a) * k;
+    // As large as it must be to cover that part, in its own proportions; what sticks out is cut off.
+    const wide = t.w * COCKPIT.WIDE, high = t.h * COCKPIT.HIGH, size = Math.max(wide / w, high / vh), a = w * size / COCKPIT.WIDE, b = vh * size / COCKPIT.HIGH;
+    const q = street.onScreen({ x: t.x + (t.w - a) / 2, y: t.y + (t.h - b) / 2, w: a, h: b }), end = [[0, 0], [w, 0], [w, vh], [0, vh]];
+    const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q.map((c, i) => [mix(c[0], end[i][0]), mix(c[1], end[i][1])]);
+    // The flat page seen at an angle: the one projection that takes its corners to those four points
+    const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3, d = dx1 * dy2 - dx2 * dy1;
+    const g = (dx3 * dy2 - dx2 * dy3) / d, h = (dx1 * dy3 - dx3 * dy1) / d;
+    const m = [(x1 - x0 + g * x1) / w, (y1 - y0 + g * y1) / w, 0, g / w, (x3 - x0 + h * x3) / vh, (y3 - y0 + h * y3) / vh, 0, h / vh, 0, 0, 1, 0, x0, y0, 0, 1];
+    const cx = (w - wide / size) / 2 * (1 - k), cy = (vh - high / size) / 2 * (1 - k), round = .0275 * COCKPIT.WIDE / size * (1 - t.k);
+    glint.style.transform = `translate(${(-75 + 150 * ease(span(dive, .42, .95))).toFixed(1)}%, ${s}px)`;
+    page.style.transformOrigin = `0 ${s}px`; page.style.transform = `matrix3d(${m.map(v => v.toFixed(9)).join()})`; page.style.opacity = show;
+    page.style.clipPath = `inset(${s + cy}px ${cx}px ${page.offsetHeight - s - vh + cy}px ${cx}px round ${round}px)`;
+  };
+
   function paint(dt) {
-    const vh = innerHeight, o = opening.getBoundingClientRect();
+    const vh = innerHeight, past = plunge(dt, vh), o = opening.getBoundingClientRect();
 
     if (seen(o)) {
       const street = need('street');
-      const goal = calm ? 0 : clamp(-o.top / Math.max(1, o.height - vh));
-      p = Math.abs(goal - p) > .35 ? goal : p + (goal - p) * (1 - Math.exp(-dt * 9));
+      const goal = calm ? 0 : clamp(-o.top / ride) * Street.HOLD;
+      if (!calm && dive > 0) p = Street.HOLD + (Street.THROUGH - Street.HOLD) * (dive * .45 + ease(dive) * .55);
+      else p = Math.abs(goal - p) > .5 ? goal : p + (goal - p) * (1 - Math.exp(-dt * 9));
       if (Math.abs(goal - p) < .0002) p = goal;
+      const through = !calm && dive >= 1; stage.classList.toggle('through', through); // the projects cover it
       if (street?.ready) {
-        street.update(p, calm ? 0 : dt);
+        if (!through) street.update(p, calm ? 0 : dt);
         const show = calm || (p > .12 && p < .36);
         labels.forEach((b, i) => {
           const s = street.place(i), on = (show || near === i) && s.x > 50 && s.x < street.w - 50 && s.y > 140;
@@ -121,28 +208,35 @@
       h1.style.setProperty('--shine', (75 - p * 900).toFixed(1) + '%');
       clouds.style.opacity = 1 - span(p, .08, .17); clouds.style.visibility = p > .17 ? 'hidden' : '';
       sun.style.transform = `translateY(${(span(p, 0, .3) * vh * .5).toFixed(1)}px)`; sun.style.visibility = p > .35 ? 'hidden' : '';
-      skip.style.visibility = p > .93 ? 'hidden' : '';
-      stage.style.backgroundColor = p > .6 ? THEME.night || THEME.ink : '';
+      skip.style.visibility = p > Street.HOLD ? 'hidden' : '';
+      const plan = street?.plan || 0; stage.style.backgroundColor = through ? THEME.paper : plan > .5 ? THEME.night || THEME.ink : '';
       intro.style.opacity = 1 - span(p, .05, .12); intro.style.visibility = p > .12 ? 'hidden' : '';
       if (street?.ready) sky.style.setProperty('--low', (street.horizon() * 100).toFixed(1) + '%');
-      sky.style.opacity = 1 - span(p, .42, .6);
+      sky.style.opacity = 1 - plan;
       tell(story, p, el => el === story[0].el ? THEME.accent : THEME.hot);
     }
+    if (!calm) lay(scenes.street, past, vh);
 
     const s = statement.getBoundingClientRect();
     if (seen(s)) reveal(said, calm ? 1 : span(vh - s.top, vh * .35, vh * .55 + s.height * .62), THEME.accent, .28);
 
     const w = panel.getBoundingClientRect();
-    const exhibit = seen(w) && need('exhibit');
+    const exhibit = (dive >= 1 ? seen(w) : dive > .3) && need('exhibit');
     if (exhibit) {
-      const line = innerWidth <= 820 ? vh * .72 : vh * .5;
-      let next = articles.findIndex(a => a.getBoundingClientRect().bottom > line);
-      if (next < 0) next = articles.length - 1;
+      let next;
+      if (dive < 1 && !errand) next = 0;
+      else if (swift) {
+        // Each project has its own stretch of the scroll. It has to be clearly left before the next one comes, so they never flicker.
+        const at = (past - lead) / pitch;
+        next = active >= 0 && Math.abs(at - active) < .58 ? active : Math.round(clamp(at / (articles.length - 1)) * (articles.length - 1));
+      } else {
+        const line = upright() ? vh * .72 : vh * .5; next = articles.findIndex(a => a.getBoundingClientRect().bottom > line);
+        if (next < 0) next = articles.length - 1;
+      }
       if (next !== active) {
-        active = next; setTitle();
-        articles.forEach((a, i) => a.classList.toggle('now', i === active));
-        if (!calm) plate?.pane.animate([{ backgroundPosition: '0% 0, 0 0' }, { backgroundPosition: '100% 0, 0 0' }], { duration: 1500, delay: 2300, easing: 'ease-in-out' });
-        if (!calm) title.animate([{ transform: 'translateY(70%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 750, delay: 250, fill: 'backwards', easing: 'cubic-bezier(.2,.9,.25,1)' });
+        way = next >= active ? 1 : -1; active = next; roll();
+        articles.forEach((a, i) => { a.classList.toggle('now', i === active); a.classList.toggle('past', i < active); }); steps.forEach((s, i) => s.classList.toggle('on', i <= active));
+        if (!calm) plate?.pane.animate([{ backgroundPosition: '0% 0, 0 0' }, { backgroundPosition: '100% 0, 0 0' }], { duration: 1100, delay: 800, easing: 'ease-in-out' });
         $('#exhibit').ariaLabel = `3D model standing for ${projects[active].name}. Use the left and right arrow keys to turn it.`; }
       const b = exhibit.ready ? exhibit.update(active, dt) : 0, tones = THEME.panels || [THEME.field, THEME.support];
       field.style.backgroundColor = tones[exhibit.shown % tones.length];
@@ -156,11 +250,9 @@
     const g = plot.getBoundingClientRect();
     const site = seen(g) && need('site');
     if (site) {
-      const goal = calm ? 1 : span(-g.top, 0, g.height - vh);
-      const next = Math.abs(goal - built) > .45 ? goal : built + (goal - built) * (1 - Math.exp(-dt * 7));
-      // Going forwards, the last part keeps its own time, in real seconds however slow the computer is. The menu goes straight to the end.
+      // The end of the page is the lit sign on the roof. The rest plays by itself, in real seconds however slow the computer is.
       const tick = performance.now(), real = Math.min(.25, (tick - ticked) / 1000); ticked = tick;
-      built = calm || hurry || !began || next <= built ? next : Site.pace(built, next, real); began = true;
+      built = calm ? 1 : Site.follow(tale, span(-g.top, 0, g.height - vh), dt, real, hurry);
       if (built > .995) hurry = false;
       if (site.ready) {
         site.update(built, calm ? 0 : dt);
@@ -171,6 +263,7 @@
         });
       }
       contact.style.opacity = calm ? '' : span(Site.at(built), 1.78, 1.94); // the words wait until the camera is in the room
+      film.style.setProperty('--film', calm ? 0 : Site.film(Site.at(built)).toFixed(3));
       tell(plotStory, Site.at(built), () => THEME.dark ? THEME.warm || THEME.hot : THEME.accent);
     }
   }
@@ -178,17 +271,17 @@
   let usual = 1 / 60, owed = 0, entry = 0;
   const even = dt => { usual += (dt - usual) * .05; owed += dt; const step = usual + (owed - usual) * .15; owed -= step; return step; };
   const frame = now => {
-    const dt = Math.min(.05, (now - then) / 1000 || .016); then = now;
+    requestAnimationFrame(frame); // asked for first, so that one bad frame can't stop the page
+    const dt = clamp((now - then) / 1000 || .016, 0, .05); then = now;
     // The scenes hold still for the moment the colours change, so the ring runs smoothly.
     if (!LOADER.covered && !hold) { entry = Math.max(0, entry - dt / 1.7); keepUp(dt); paint(even(dt)); } // resizing empties the canvas, so it comes before drawing
-    requestAnimationFrame(frame);
   };
   // When the computer can't keep up, draw the scene in view with fewer pixels until it can.
   // It stays sharp enough to look right: never under 0.9 of the screen's own points.
   let slow = -1, shown = null;
   const keepUp = dt => {
     slow += ((dt > .021 ? 1 : 0) - slow) * .02;
-    const s = [[stage, 'street'], [plot, 'site'], [panel, 'exhibit']].find(([el]) => seen(el.getBoundingClientRect())), view = s && scenes[s[1]];
+    const s = [[stage, 'street'], [plot, 'site'], [panel, 'exhibit']].find(([el]) => !(el === stage && dive >= 1) && seen(el.getBoundingClientRect())), view = s && scenes[s[1]];
     if (view !== shown) { shown = view; slow = -1; }
     const ratio = view?.ready ? view.renderer.getPixelRatio() : 0; if (slow < .5 || ratio <= .9) return;
     view.renderer.setPixelRatio(Math.max(.9, ratio * .8)); view.resize(); slow = -1;
@@ -251,6 +344,12 @@
   if (calm) stack.classList.add('in');
   else {
     new IntersectionObserver(es => es.forEach(e => stack.classList.toggle('in', e.isIntersecting)), { rootMargin: '0px 0px -30%' }).observe(stack);
+    // While nobody points at one, the tools light up in turn: the slab in the stack and its plate together.
+    let lit = -1; setInterval(() => {
+      const { light, held } = TOOLS; if (held) { lit = -1; return; }
+      if (lit >= 0) light[lit](false); if (!stack.classList.contains('in') || document.hidden) { lit = -1; return; }
+      lit = (lit + 1) % light.length; light[lit](true);
+    }, 2200);
     stack.addEventListener('pointermove', e => { pile.style.setProperty('--lean', ((e.clientX / innerWidth - .5) * 26).toFixed(1) + 'deg'); });
   }
 

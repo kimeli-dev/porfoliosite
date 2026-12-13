@@ -48,7 +48,7 @@
 
       // The screen they land on belongs to the room, so the crane lifts it in with the rest.
       const pc = this.computer = new Computer({ room: room.g, wall, env, shared, title, name, ways }), ROW = pc.seatY;
-      const wide = this.wide = Math.min(1.08, pc.usable / n); this.size = Math.min(.54, wide * .52); this.board = pc.screen; this.deep = pc.z; this.high = room.y + pc.y;
+      const wide = this.wide = Math.min(1.14, (pc.usable + .25) / n); this.size = Math.min(.4, wide * .4); this.board = pc.screen; this.deep = pc.z; this.high = room.y + pc.y;
 
       this.items = ways.map((way, i) => {
         const u = { uTime, uHead: { value: 0 }, uTail: { value: .52 }, uFade: { value: 1 }, uDark: { value: 1 }, uColor: { value: new T.Vector3() }, uScale: { value: 800 } };
