@@ -313,8 +313,12 @@
   /* Compiling the shaders can take seconds on a slow machine. This lets the browser do it in the background.
      Then each of the `acts` is drawn once, out of sight and one at a time, so nothing stalls when it is first needed.
      After that the view is marked ready and faded in. */
+  // The same, ahead of `prepare` and in pieces, for a scene that is built while the page is in use. Whatever holds lights is left to `prepare`.
+  function* compiling({ renderer, scene, camera }) {
+    for (const o of [...scene.children]) { let lit = false, any = false; o.traverse(c => { lit = lit || c.isLight; any = any || !!c.material; }); if (any && !lit) { renderer.compile(o, camera, scene); yield; } }
+  }
   function prepare(view, acts = []) {
-    const { renderer, scene, camera, canvas } = view;
+    const { renderer, scene, camera, canvas } = view, bits = load.touch || !window.LOADER?.covered;
     renderer.compile(scene, camera);
     // Draw everything, also what the camera doesn't see yet, so that all of it is on the graphics card before it is needed.
     // Every part once. On a phone a few pieces at a time, so that the loading screen keeps moving meanwhile.
@@ -322,11 +326,11 @@
       const list = [], rest = [];
       if (from !== scene) { scene.traverse(o => { if (o.geometry) rest.push([o, o.layers.mask]); }); from.traverse(o => { if (o.geometry) rest.splice(rest.findIndex(r => r[0] === o), 1); }); for (const [o] of rest) o.layers.mask = 0; }
       from.traverse(o => { if (o.geometry) { list.push([o, o.frustumCulled, o.layers.mask]); o.frustumCulled = false; } });
-      const n = load.touch ? 40 : list.length;
-      if (load.touch) for (const [o] of list) o.layers.mask = 0;
+      const n = bits ? 40 : list.length;
+      if (bits) for (const [o] of list) o.layers.mask = 0;
       for (let i = 0; i < list.length; i += n) {
-        const part = list.slice(i, i + n); if (load.touch) for (const [o, , mask] of part) o.layers.mask = mask;
-        renderer.render(scene, camera); if (load.touch) { for (const [o] of part) o.layers.mask = 0; await new Promise(r => setTimeout(r)); }
+        const part = list.slice(i, i + n); if (bits) for (const [o, , mask] of part) o.layers.mask = mask;
+        renderer.render(scene, camera); if (bits) { for (const [o] of part) o.layers.mask = 0; await new Promise(r => setTimeout(r, window.LOADER?.covered ? 0 : 16)); }
       }
       for (const [o, mask] of rest) o.layers.mask = mask;
       for (const [o, culled, mask] of list) { o.frustumCulled = culled; o.layers.mask = mask; }
@@ -827,5 +831,5 @@
     }
   }
 
-  window.SCENE = { Street, Exhibit, clamp, span, ease, kit: { compile, solidOf, linesOf, cutMaterial, cutShadow, lineMaterial, Mirror, halos, pools, paletteOf, tintShared, recolour, makeRenderer, prepare, makeSun, small, load, due, nearFirst, rgb, random } };
+  window.SCENE = { Street, Exhibit, clamp, span, ease, kit: { compile, solidOf, linesOf, cutMaterial, cutShadow, lineMaterial, Mirror, halos, pools, paletteOf, tintShared, recolour, makeRenderer, prepare, compiling, makeSun, small, load, due, nearFirst, rgb, random } };
 })();

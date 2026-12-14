@@ -206,21 +206,46 @@
       this.sign = new T.Group(); this.sign.position.set(0, 0.35, 0.62); this.floors[this.floors.length - 1].g.add(this.sign);
       this.text = text; document.fonts?.load('800 40px Archivo').then(() => this.write());
 
-      yield; CAR.studio(this.renderer); yield; CAR.shapes(); yield;
-      const lineMat = this.lineMat = K.lineMaterial({ ...shared, uCut: { value: 999 } }, K.rgb(theme.line));
-      this.car = yield* CAR.raise(city, theme, CAR.studio(this.renderer), lineMat, true); this.car.lines.visible = false; this.car.position.z = ROAD + 1.2; this.scene.add(this.car);
-      yield; K.nearFirst(this); this.leap = new Leap(this.car, rnd); this.scene.add(this.leap.group);
-      yield;
-      this.contacts = new Contacts(ways, { from: new T.Vector3(BOOT[0] + 0.42, 0.86, BOOT[1]), wait: new T.Vector3(BOOT[0] - 0.75, 3.15, BOOT[1]), room: this.floors[FLOORS], wall: -D / 2 + 0.475, env: this.env, shared, title: window.PORTFOLIO?.boardTitle || 'Contact', name: window.PORTFOLIO?.name || 'Dev' });
-      this.scene.add(this.contacts.group);
       yield;
       // By day the lamps are there but off.
       this.glow = [K.halos(lamps, city, '#ffffff', 3.2), K.pools(lamps, city, '#ffffff', 3.6)]; this.scene.add(...this.glow);
       this.lamps = lamps.map(([x, ly, z]) => { const l = new T.PointLight('#ffffff', 0, 13, 1.7); l.position.set(x, ly - 0.3, z); this.scene.add(l); return l; });
       this.door = new T.PointLight('#ffffff', 0, 16, 1.5); this.door.position.set(0, 2, D / 2 + 2.4); this.scene.add(this.door);
       this.sun = K.makeSun(this.scene, K.small() ? 1024 : 2048, 30, theme.light); this.sun.position.set(-20, 34, 32);
-      this.time = 0; this.tint(theme); yield; this.resize(); yield; K.prepare(this, [this.contacts.group, this.leap.group]);
+      // The car has a light in its boot. While the car isn't there this one takes its place, because with another number of lights every surface has to be compiled again.
+      this.standIn = new T.PointLight('#ffffff', 0, 7, 1.6); this.scene.add(this.standIn);
+      this.time = 0; this.whole = false; this.plans = { city, rnd, ways }; this.tint(theme); yield; this.resize(); yield; yield* K.compiling(this); K.prepare(this);
     }
+
+    /* The second half, once the building can be seen: the car, what it brings and the computer upstairs. None of it shows before the sign is lit (START),
+       and the story waits there until `whole`. In steps as well; js/main.js goes through them. */
+    *furnish() {
+      const { scene, renderer, camera, shared, theme } = this, { city, rnd, ways } = this.plans;
+      CAR.studio(renderer); yield; CAR.shapes(); yield;
+      const lineMat = this.lineMat = K.lineMaterial({ ...shared, uCut: { value: 999 } }, K.rgb(theme.line));
+      const car = yield* CAR.raise(city, theme, CAR.studio(renderer), lineMat, true); car.visible = car.lines.visible = false; car.position.z = ROAD + 1.2; yield;
+      const leap = new Leap(car, rnd); yield;
+      const contacts = new Contacts(ways, { from: new T.Vector3(BOOT[0] + 0.42, 0.86, BOOT[1]), wait: new T.Vector3(BOOT[0] - 0.75, 3.15, BOOT[1]), room: this.floors[FLOORS], wall: -D / 2 + 0.475, env: this.env, shared, title: window.PORTFOLIO?.boardTitle || 'Contact', name: window.PORTFOLIO?.name || 'Dev' });
+      yield; const desk = contacts.computer.g, late = [car, leap.group, contacts.group, desk], list = []; desk.visible = false;
+      Object.assign(this, { car, leap, contacts }); scene.add(car, leap.group, contacts.group); K.nearFirst(this); this.furnished(this.theme); yield;
+      if (this.theme !== theme) { this.recolour(this.theme); yield; }
+      this.frame(); yield;
+      // Compile a few at a time, wait until the browser is done with them, then draw each once on a single point of the picture.
+      for (const g of late) g.traverse(o => { if (o.material && !list.includes(o)) list.push(o); });
+      for (let i = 0; i < list.length; i++) { renderer.compile(list[i], camera, scene); if (i % 8 === 7) yield; }
+      yield; while (!renderer.info.programs.every(p => p.isReady())) yield;
+      const mine = new Set(list);
+      for (let i = 0; i < list.length; i += 20) {
+        const part = new Set(list.slice(i, i + 20)), shown = [...late, this.floors[FLOORS].g], was = shown.map(g => g.visible), kept = [];
+        scene.traverse(o => { if (!o.geometry) return; kept.push([o, o.layers.mask, o.frustumCulled]); if (part.has(o)) o.frustumCulled = false; else o.layers.mask = 0; });
+        for (const g of shown) g.visible = true; this.standIn.visible = false;
+        renderer.setScissorTest(true); renderer.setScissor(0, 0, 1, 1); renderer.setViewport(0, 0, 1, 1); renderer.render(scene, camera);
+        renderer.setScissorTest(false); renderer.setViewport(0, 0, this.w, this.h);
+        shown.forEach((g, j) => { g.visible = was[j]; }); this.standIn.visible = true; for (const [o, mask, culled] of kept) { o.layers.mask = mask; o.frustumCulled = culled; } this.beat = -1; yield;
+      }
+      desk.visible = true; this.whole = true;
+    }
+    furnished(theme) { if (!this.car) return; this.lineMat.uniforms.uColor.value.copy(K.rgb(theme.line)); this.car.recolour(theme); this.contacts.tint(theme); this.leap.tint(theme); }
 
     recolour(theme) { K.tintShared(this.shared, theme); K.recolour(this, theme, theme.wet || 0); this.tint(theme); }
 
@@ -230,11 +255,11 @@
       const low = theme.horizon || theme.finale || theme.field, linear = (v, c) => { const k = new T.Color(c); v.set(k.r, k.g, k.b); };
       this.scene.fog.color.set(low); linear(sky.uTop.value, theme.finale || theme.accent); linear(sky.uLow.value, low); sky.uStars.value = dark ? 1 : 0;
       ground.material.color.set(theme.ground); road.material.color.set(theme.road); this.metal.color.set(theme.buildings.dark);
-      this.plan.material.uniforms.uColor.value.copy(K.rgb(theme.plan || theme.line)); this.lineMat.uniforms.uColor.value.copy(K.rgb(theme.line));
+      this.plan.material.uniforms.uColor.value.copy(K.rgb(theme.plan || theme.line));
       weld.color.set(dark ? warm : theme.accent); weld.blending = dark ? T.AdditiveBlending : 1;
       for (const o of this.glow) { o.visible = dark; o.material.uniforms.uColor.value.set(warm); }
       for (const l of this.lamps) { l.color.set(warm); l.intensity = dark ? 30 : 0; }
-      this.door.color.set(warm); this.car.recolour(theme); this.contacts.tint(theme); this.leap.tint(theme); this.write();
+      this.door.color.set(warm); this.furnished(theme); this.write();
     }
 
     // Lettering with depth: each letter is a lit face on a stack of darker copies. Letters are drawn once, on small canvases.
@@ -260,12 +285,16 @@
       const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return;
       const ratio = this.renderer.getPixelRatio(); this.w = w; this.h = h;
       this.renderer.setSize(w, h, false); this.mirror.resize(w * ratio, h * ratio); this.beat = this.turn = -1;
-      this.glow[0].material.uniforms.uScale.value = h * ratio; this.contacts.resize(h * ratio); this.leap.resize(h * ratio);
+      this.glow[0].material.uniforms.uScale.value = h * ratio; this.frame();
+    }
+    // Everything that depends on the shape of the window
+    frame() {
+      const { w, h } = this, pixels = h * this.renderer.getPixelRatio(); if (!w) return; this.contacts?.resize(pixels); this.leap?.resize(pixels);
       this.camera.aspect = w / h; this.tall = w / h < 0.9;
       // Tall, narrow screens need the camera further back. Close to the car it stays where it is and uses a wider lens.
       const far = this.tall ? 1.36 : clamp(1.72 / this.camera.aspect, 1, 1.5), air = t => ease(span(t, 0.75, 0.785)) * (1 - ease(span(t, 0.885, 0.925))), near = t => Math.max(air(t), ease(span(t, 0.935, 0.98)) * (1 - ease(span(t, 1.44, 1.56))));
       // In the top room it steps back until the whole desk fits. A phone is too narrow for that: there the computer's screen fills the width, seen from in front of the window.
-      const pc = this.contacts.computer, reach = pc.z + pc.width / .88 / (2 * Math.tan(23 * Math.PI / 180) * this.camera.aspect); this.middle = this.tall ? pc.x : 0; pc.enlarge(this.tall || h < 500);
+      const pc = this.contacts?.computer || { x: 0, z: -2.6, width: 3, enlarge() {} }, reach = pc.z + pc.width / .88 / (2 * Math.tan(23 * Math.PI / 180) * this.camera.aspect); this.middle = this.tall ? pc.x : 0; pc.enlarge(this.tall || h < 500);
       const inside = t => ease(span(t, 1.8, 2)), back = this.tall ? reach / 3.3 : (6.95 * Math.max(far, 1.72 / this.camera.aspect) - 2.7) / 3.3 * (this.still ? 1.16 : 1);
       const fit = [0, 0, t => { const wide = this.tall ? 0.42 * (ease(span(t, 0.6, 0.65)) * (1 - ease(span(t, 0.94, 0.98)))) * (1 - air(t)) : 0, k = far + wide + (1 - far) * near(t); // room for the whole sign, and for the car side on
          return k + (back - k) * inside(t); }, 0, 0, 0, 0, t => 1 + ((this.tall ? 1.7 : far) - 1) * near(t)];
@@ -363,11 +392,20 @@
       this.door.position.set(upstairs ? -3.9 : 0, upstairs ? room.y + 2.1 : 2, upstairs ? 2 : D / 2 + 2.4);
       this.door.intensity = upstairs ? (this.theme.dark ? 22 : 10) * ease(span(t, 1.55, 1.75)) : this.theme.dark ? 45 * power : 0;
 
-      this.leap.update(t, this.still);
+      if (this.whole) this.leap.update(t, this.still); this.standIn.visible = !this.car?.visible;
       if (!this.still && Leap.falling(t)) { Leap.light(t, this.door.position); this.door.intensity = this.theme.dark ? 60 : 14; } // the falling light shines on the building
       const lit = this.still ? 0 : Leap.glow(t, this.below = this.below || new T.Vector3()); if (lit) { this.door.position.copy(this.below); this.door.intensity = (this.theme.dark ? 55 : 30) * lit; } // and this shows the underside of the car
       this.door.color.set(lit ? '#e2e8ff' : this.theme.warm || '#ffffff');
 
+      if (this.whole) this.unload(t, dt, upstairs);
+
+      const wet = this.mirror.wet > 0;
+      if (wet && K.due(this)) this.mirror.draw(this.renderer, this.scene, this.camera, [...this.flat, this.plan, this.glow[1], ...(this.car ? [this.car.lights, this.car.shade, this.leap.group] : [])]);
+      this.renderer.shadowMap.autoUpdate = !wet; this.renderer.render(this.scene, this.camera); this.renderer.shadowMap.autoUpdate = true;
+    }
+
+    // What happens at the back of the car, and on the desk upstairs
+    unload(t, dt, upstairs) {
       // At the back of the car: light plays over the badge, then the lid goes up. It shuts again once they have gone.
       const shine = this.still ? 0 : span(t, SHINE[0], SHINE[1]) * (1 - span(t, SHINE[2], SHINE[3])), raise = span(t, ...OPEN);
       this.car.shine((this.time * 0.62) % 1.35, shine, this.time);
@@ -378,10 +416,6 @@
 
       // The desk upstairs only throws shadows once the camera is on its way in.
       if (upstairs !== this.near) { this.near = upstairs; this.contacts.computer.g.traverse(o => { o.userData.casts ??= o.castShadow; o.castShadow = upstairs && o.userData.casts; }); }
-
-      const wet = this.mirror.wet > 0;
-      if (wet && K.due(this)) this.mirror.draw(this.renderer, this.scene, this.camera, [...this.flat, this.plan, this.car.lights, this.car.shade, this.leap.group, this.glow[1]]);
-      this.renderer.shadowMap.autoUpdate = !wet; this.renderer.render(this.scene, this.camera); this.renderer.shadowMap.autoUpdate = true;
     }
   };
 })();

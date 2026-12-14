@@ -247,6 +247,9 @@
     if (!gone) pane?.style.setProperty('--shine', (75 - (load.touch ? 0 : p * 900) + 70 * (1 - pour)).toFixed(1) + '%');
   };
 
+  // Until the car is there the closing scene waits at the lit sign. Someone who jumped to the end sees that too, and goes straight to the room afterwards.
+  const follow = (at, whole, dt, real) => !whole && at > .98 && tale.t === undefined ? Site.follow({}, .98, dt, real, hurry) : Site.follow(tale, whole ? at : Math.min(at, .98), dt, real, hurry);
+
   function paint(dt) {
     const vh = steady || innerHeight, past = plunge(dt, vh);
     // Everything is measured first and changed after that. The other way round the browser works out the whole page again for each measurement.
@@ -313,16 +316,16 @@
       }
     }
 
-    const site = seen(g) && finale();
+    begin(); const site = seen(g) && finale();
     if (site) {
       // The end of the page is the lit sign on the roof. The rest plays by itself, in real seconds however slow the computer is.
       const tick = performance.now(), real = Math.min(.25, (tick - ticked) / 1000); ticked = tick;
-      built = calm ? 1 : Site.follow(tale, span(-g.top, 0, g.height - vh), dt, real, hurry);
+      built = calm ? 1 : follow(span(-g.top, 0, g.height - vh), site.whole, dt, real);
       if (built > .995) hurry = false;
-      if (site.ready) {
+      if (calm ? site.whole : site.ready) {
         site.update(built, calm ? 0 : dt);
-        if (!ways.classList.contains('aloft')) { ways.classList.add('aloft'); $('.stick').append(ways); }
-        WAYS.forEach(({ el }, i) => {
+        if (site.whole && !ways.classList.contains('aloft')) { ways.classList.add('aloft'); $('.stick').append(ways); }
+        if (site.whole) WAYS.forEach(({ el }, i) => {
           const s = site.place(i); el.classList.toggle('on', s.on);
           el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, -50%)`; el.style.setProperty('--size', s.size.toFixed(0) + 'px');
         });
@@ -397,7 +400,7 @@
   try { mode.classList.toggle('new', !localStorage.getItem('mode')); } catch { /* private browsing */ }
 
   // Get the rest ready while nothing else is happening: scenes further down, and the colours not in use.
-  let warming, airing = false, chore = 0, trial = [.2, .6, .83, .9, 1.1, 1.5, 1.9, 0].map(t => t / Site.at(1));
+  let warming, chore = 0; const trial = [.2, .6, .83, .9, 1.1, 1.5, 1.9, 0].map(t => t / Site.at(1));
   const idle = window.requestIdleCallback || (f => setTimeout(f, 1));
   // A scene that is built in steps, with a moment for the page in between. Whoever needs it earlier finishes it at once (`need`).
   const works = {}, build = name => works[name] = works[name] || (async () => { if (plain) return; scenes[name] = scenes[name] || recipes[name]($('#' + name)); while (scenes[name].steps) { await pause(); scenes[name].step?.(); } })();
@@ -412,21 +415,14 @@
       const all = Object.values(scenes);
       if (busy() || driving()) return warmUp();
       chore = performance.now();
-      if (scenes.site?.steps) { scenes.site.step(); return warmUp(30); }
       if (all.some(s => s && !s.ready)) return warmUp();
       if (p < .57 && scenes.street?.alone) { scenes.street.second(quiet).then(() => warmUp(60)); return; } // the other car, in time for its turn
       // A slow phone starts on the closing scene once the first page is behind it: there nothing moves by itself that could be held up.
       const early = load.slow && (dive < 1 || seen(stage.getBoundingClientRect())), late = Object.keys(scenes).find(k => (!scenes[k] || scenes[k].theme !== THEME) && !(early && k === 'site'));
       if (early && !late) return warmUp(1200);
-      if (late === 'site' && !scenes.site) {
-        // Its shaders are compiled in the background first, then it is built step by step.
-        const gl = SCENE.kit.makeRenderer($('#site'), SCENE.kit.small() ? 1024 : 2048); if (airing) return;
-        airing = true; CAR.warm(gl, THEME).then(() => { if (!scenes.site) scenes.site = recipes.site($('#site')); warmUp(30); }); return;
-      }
+      if (late === 'site' && !scenes.site) { rush().then(() => warmUp(60)); return; }
       if (late === 'exhibit' && !scenes.exhibit) { build(late).catch(() => need(late)).then(() => warmUp()); return; }
       if (late) { need(late); return warmUp(); }
-      // Play through the closing scene once, a picture at a time. The first time is always the slowest, and this way nobody sees it.
-      if (seen(plot.getBoundingClientRect())) trial = []; else if (trial.length && !calm) { scenes.site.update(trial.shift(), 0); return warmUp(40); }
       if (scenes.street.alone) { scenes.street.second(quiet).then(() => warmUp(60)); return; }
       const bare = all.find(s => !CAR.has(s.renderer, otherTheme()));
       if (bare) { CAR.surroundings(bare.renderer, otherTheme()); warmUp(60); }
@@ -437,17 +433,24 @@
   for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) addEventListener(type, e => { moved = performance.now(); fingers = e.touches.length; }, { passive: true });
   const busy = () => fingers > 0 || turning || performance.now() - moved < 400;
   function quiet() { return new Promise(r => { const look = () => busy() ? setTimeout(look, 120) : idle(() => r()); setTimeout(look, 24); }); }
-  // The closing scene, when someone gets there before it is ready: it is finished step by step, and the page answers in between.
-  let rushing = false;
-  const finale = () => {
-    const s = scenes.site; if (plain || s && !s.steps) return need('site');
-    if (!rushing) { rushing = true; rush().catch(() => need('site')).finally(() => { rushing = false; }); } return null;
-  };
-  async function rush() {
-    const breath = () => new Promise(r => setTimeout(r, 12));
-    if (!scenes.site && !airing) { airing = true; await CAR.warm(SCENE.kit.makeRenderer($('#site'), SCENE.kit.small() ? 1024 : 2048), THEME); if (!scenes.site) scenes.site = recipes.site($('#site')); }
-    while (!scenes.site) await breath();
-    while (scenes.site.steps) { scenes.site.step(); await breath(); }
+  /* The closing scene takes seconds to get ready, so it is started as soon as someone scrolls, and goes on while they do: one small step, then
+     a pause of a few times as long, so the page stays smooth. Once its place comes into view it goes as fast as the page allows. */
+  let rushing = null;
+  const finale = () => { const s = scenes.site; if (plain || s && !s.steps) return need('site'); rush(); return null; };
+  const begin = () => { if (!rushing && !plain && !LOADER.covered && (load.slow ? dive >= 1 : p > .015 || dive > 0)) rush(); };
+  const rush = () => rushing = rushing || finish().catch(() => { need('site'); });
+  async function finish() {
+    const near = () => plot.getBoundingClientRect().top < innerHeight * 1.5, rest = ms => new Promise(r => setTimeout(r, ms));
+    const step = async act => { const t = performance.now(); chore = t; act(); await rest(near() ? 8 : Math.min(160, 12 + (performance.now() - t) * (load.slow ? 1.2 : 2.5))); while (!near() && (turning || !calm && dive > 0 && dive < 1)) await rest(60); };
+    // Its shaders are compiled in the background first, then it is built step by step.
+    const gl = SCENE.kit.makeRenderer($('#site'), SCENE.kit.small() ? 1024 : 2048); await rest(0); await CAR.warm(gl, THEME);
+    await step(() => { if (!scenes.site) scenes.site = recipes.site($('#site')); });
+    const some = once => { const t = performance.now(); let done; do done = once(); while (!done && performance.now() - t < (load.slow ? 30 : 6)); return done; }; // the small ones together
+    let last = !scenes.site.steps; while (!last) await step(() => { last = some(() => { scenes.site.step(); return !scenes.site.steps; }); });
+    // Play through it once, a picture at a time. The first time is always the slowest, and this way nobody sees it.
+    while (!scenes.site.ready) await rest(40);
+    const more = scenes.site.furnish(); last = false; while (!last) await step(() => { last = some(() => more.next().done); });
+    if (!calm) for (const t of trial) { if (seen(plot.getBoundingClientRect())) return; await step(() => scenes.site.update(t, 0)); if (!near()) await rest(320); }
   }
 
   // The stack of tools drops into place when it comes into view, and leans with the pointer.
