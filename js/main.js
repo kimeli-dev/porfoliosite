@@ -202,8 +202,17 @@
   /* Lays the page over the part of the car's screen that the first project takes up. From there it lifts off, swings round
      to face the window and fills it. Returns where its corners are. */
   const burst = plain || calm ? null : new Burst();
+  // On a phone the projects and the stack of tools sleep while the street is in view (css/style.css). Waking them all at once would hold the
+  // page up, so only the project that is coming wakes straight away. The others follow one by one, and go back to sleep the same way.
+  const beds = [$('.tower'), ...articles]; let napped = 0;
+  const nap = far => {
+    const now = performance.now(), due = now - napped > 90, next = articles[Math.max(0, active)];
+    if (far) { if (LOADER.covered) beds.forEach(b => b.classList.add('asleep')); else if (due && !busy()) { napped = now; beds.find(b => !b.classList.contains('asleep'))?.classList.add('asleep'); } return; }
+    if (next.classList.contains('asleep')) { napped = now; next.classList.remove('asleep'); }
+    else if (dive >= 1 && due) { napped = now; beds.find(b => b.classList.contains('asleep'))?.classList.remove('asleep'); }
+  };
   const lay = (street, s, vh) => {
-    const show = span(dive, .3, .46); page.classList.toggle('hush', dive < .8); page.classList.toggle('away', show <= 0); page.classList.toggle('diving', show > 0 && dive < 1);
+    const show = span(dive, .3, .46); nap(load.touch && dive <= 0 && s < -vh * .25); articles.forEach((a, i) => a.classList.toggle('hush', dive < .8 && (!swift || i === Math.max(0, active)))); page.classList.toggle('away', show <= 0); page.classList.toggle('diving', show > 0 && dive < 1);
     if (show <= 0 || dive >= 1 || !street?.ready) { if (page.style.transform) page.style.cssText = ''; return null; }
     const w = root.clientWidth, t = street.opening(p), out = span(dive, .5, 1), k = ease(1 - (1 - out) ** 1.6), mix = (a, b) => a + (b - a) * k;
     // As large as it must be to cover that part, in its own proportions; what sticks out is cut off.
@@ -224,7 +233,7 @@
   /* The name is drawn in light and filled with glass when it arrives (js/draft.js). Scrolling cracks it, and it blows away while the
      street grows behind it (js/shatter.js). Coming back to it after that, it is drawn afresh. `ink` is how far the drawing is, in real
      time; `from` is the scroll at which it was finished, which is where the breaking starts. */
-  let ink = 1, from = 0, gone = false;
+  let ink = 1, from = 0, gone = false; const pane = $('h1 .pane');
   const name = dt => {
     const t = span(p, .012, .17);
     if (t >= 1) gone = true; else if (gone && t < .66) { gone = false; ink = draft ? 0 : 1; from = t; }
@@ -234,11 +243,14 @@
       if (ink === 1) from = t;
     } else { if (gone) draft?.draw(1); from = Math.min(from, t); }
     shatter?.draw(gone ? 1 : ink < 1 ? 0 : (t - from) / (1 - from), dt, THEME);
-    h1.style.setProperty('--shine', (75 - p * 900 + 70 * (1 - pour)).toFixed(1) + '%');
+    // Only the glass itself needs to know, and only while it can be seen. On a phone the light stays still while scrolling, so the glass isn't painted again.
+    if (!gone) pane?.style.setProperty('--shine', (75 - (load.touch ? 0 : p * 900) + 70 * (1 - pour)).toFixed(1) + '%');
   };
 
   function paint(dt) {
-    const vh = steady || innerHeight, past = plunge(dt, vh), o = opening.getBoundingClientRect();
+    const vh = steady || innerHeight, past = plunge(dt, vh);
+    // Everything is measured first and changed after that. The other way round the browser works out the whole page again for each measurement.
+    const [o, s, w, g] = [opening, statement, panel, plot].map(el => el.getBoundingClientRect());
 
     if (seen(o)) {
       const street = need('street');
@@ -263,19 +275,16 @@
       skip.style.visibility = p > Street.HOLD ? 'hidden' : '';
       const plan = street?.plan || 0; stage.style.backgroundColor = through ? THEME.paper : plan > .5 ? THEME.night || THEME.ink : '';
       intro.style.opacity = 1 - span(p, .05, .12); intro.style.visibility = p > .12 ? 'hidden' : '';
-      if (street?.ready) sky.style.setProperty('--low', (street.horizon() * 100).toFixed(1) + '%');
+      if (street?.ready) { const low = street.horizon() * 100 / 3; sky.style.transform = `translateY(${load.touch ? Math.round(low * 2) / 2 : low.toFixed(2)}%)`; } // in small steps on a phone: nobody sees them, and moving it makes the browser sort its layers again
       sky.style.opacity = 1 - plan;
       tell(story, p, el => el === story[0].el ? THEME.accent : THEME.hot);
     }
     if (!calm) { const edge = lay(scenes.street, past, vh); if (scenes.street?.ready) burst?.draw(dive, scenes.street, edge, THEME, root.clientWidth, vh); grip(); }
 
-    const s = statement.getBoundingClientRect();
     if (seen(s)) reveal(said, calm ? 1 : span(vh - s.top, vh * .35, vh * .55 + s.height * .62), THEME.accent, .28);
 
-    const w = panel.getBoundingClientRect();
-    const exhibit = (dive >= 1 ? seen(w) : dive > .3) && need('exhibit');
-    if (exhibit) {
-      let next;
+    if (!plain && (dive >= 1 ? seen(w) : dive > .3)) {
+      const exhibit = arriving('exhibit'); let next; // the words don't wait for the model
       if (dive < 1 && !errand) next = 0;
       else if (swift) {
         // Each project has its own stretch of the scroll. It has to be clearly left before the next one comes, so they never flicker.
@@ -290,19 +299,20 @@
         articles.forEach((a, i) => { a.classList.toggle('now', i === active); a.classList.toggle('past', i < active); }); steps.forEach((s, i) => s.classList.toggle('on', i <= active));
         if (!calm) plate?.pane.animate([{ backgroundPosition: '0% 0, 0 0' }, { backgroundPosition: '100% 0, 0 0' }], { duration: 1100, delay: 800, easing: 'ease-in-out' });
         $('#exhibit').ariaLabel = `3D model standing for ${projects[active].name}. Use the left and right arrow keys to turn it.`; }
-      // A phone has two scenes to draw during the dive, so this one takes every other frame.
-      const turns = load.touch && dive < 1, skip = turns && (odd = !odd); spare = skip ? spare + dt : spare;
-      if (!skip) { cover = exhibit.ready ? exhibit.update(active, dt + spare) : 0; spare = 0; }
-      const b = cover, tones = THEME.panels || [THEME.field, THEME.support];
-      field.style.backgroundColor = tones[exhibit.shown % tones.length];
-      field.style.clipPath = `circle(${(b * 125).toFixed(2)}% at 50% 74%)`;
-      ring.style.clipPath = `circle(${(b > 0 ? b * 125 + 9 * Math.sin(b * Math.PI) : 0).toFixed(2)}% at 50% 74%)`;
-      panel.classList.toggle('lit', b > .45);
-      const ready = exhibit.ready && exhibit.shown === active && exhibit.blast === 0 && exhibit.built > .62 && (calm || dive > .84);
-      screens.forEach((s, i) => s.classList.toggle('show', ready && i === active));
+      if (exhibit) {
+        // A phone has two scenes to draw during the dive, so this one takes every other frame.
+        const turns = load.touch && dive < 1, skip = turns && (odd = !odd); spare = skip ? spare + dt : spare;
+        if (!skip) { cover = exhibit.ready ? exhibit.update(active, dt + spare) : 0; spare = 0; }
+        const b = cover, tones = THEME.panels || [THEME.field, THEME.support];
+        field.style.backgroundColor = tones[exhibit.shown % tones.length];
+        field.style.clipPath = `circle(${(b * 125).toFixed(2)}% at 50% 74%)`;
+        ring.style.clipPath = `circle(${(b > 0 ? b * 125 + 9 * Math.sin(b * Math.PI) : 0).toFixed(2)}% at 50% 74%)`;
+        panel.classList.toggle('lit', b > .45);
+        const ready = exhibit.ready && exhibit.shown === active && exhibit.blast === 0 && exhibit.built > .62 && (calm || dive > .84);
+        screens.forEach((s, i) => s.classList.toggle('show', ready && i === active));
+      }
     }
 
-    const g = plot.getBoundingClientRect();
     const site = seen(g) && finale();
     if (site) {
       // The end of the page is the lit sign on the roof. The rest plays by itself, in real seconds however slow the computer is.
@@ -347,7 +357,7 @@
     if (touch && !load.slow && load.level > 1) { load.ease(); slow = -1; return; }
     if (!load.slow && load.level < 3) { load.level++; slow = touch ? -.5 : -1; return; }
     const ratio = view.renderer.getPixelRatio(); if (load.slow && !load.bare && (work > 16 || ratio <= .9)) { load.bare = true; slow = -1; return; }
-    if (ratio <= .9 || work > (load.slow ? 24 : 9) || dive > 0 && dive < 1) return;
+    if (ratio <= .9 || work > (load.slow ? 24 : 9) || dive > 0 && dive < 1 || touch && busy()) return; // not in the middle of a scroll: changing the size takes a moment
     for (const s of touch ? Object.values(scenes) : [view]) if (s?.ready && s.renderer.getPixelRatio() > .9) { s.renderer.setPixelRatio(Math.max(.9, ratio * .8)); s.resize(); }
     slow = -1;
   };
@@ -390,7 +400,9 @@
   let warming, airing = false, chore = 0, trial = [.2, .6, .83, .9, 1.1, 1.5, 1.9, 0].map(t => t / Site.at(1));
   const idle = window.requestIdleCallback || (f => setTimeout(f, 1));
   // A scene that is built in steps, with a moment for the page in between. Whoever needs it earlier finishes it at once (`need`).
-  const build = async name => { if (plain || scenes[name]) return; scenes[name] = recipes[name]($('#' + name)); while (scenes[name].steps) { await pause(); scenes[name].step?.(); } };
+  const works = {}, build = name => works[name] = works[name] || (async () => { if (plain) return; scenes[name] = scenes[name] || recipes[name]($('#' + name)); while (scenes[name].steps) { await pause(); scenes[name].step?.(); } })();
+  // For someone who gets to a scene before it is there: nothing yet, and the page moves on while it is built.
+  const arriving = name => { const s = scenes[name]; if (plain || s && !s.steps) return need(name); build(name).catch(() => need(name)); return null; };
   // Building a scene can hold everything up for a moment, so that is kept for when the car is out of sight.
   const driving = () => !calm && scenes.street?.ready && p < .4 && seen(stage.getBoundingClientRect()) && Math.abs(scenes.street.car.position.x) < scenes.street.half + 7;
   function warmUp(wait = 500) {
@@ -466,12 +478,15 @@
   // Behind the loading screen, get the street and the projects ready. The rest follows when there is a quiet moment (warmUp).
   const start = performance.now(), patience = load.touch ? 6000 : 3500;
   const ready = async name => {
-    if (name === 'exhibit' && !plain && !scenes.exhibit) await build('exhibit');
+    if (name === 'exhibit' && !plain) await build('exhibit').catch(() => {});
     const s = need(name); await pause(); while (s && !s.ready && performance.now() - start < 15000) await new Promise(r => setTimeout(r, 30)); };
   // Play a few moments of a scene behind the loading screen. The first time is always the slowest, and this way nobody sees it.
-  const rehearse = async (name, moments) => { const s = scenes[name]; if (plain || calm || !s?.ready) return; for (const m of moments) { if (performance.now() - start > patience) return; s.update(m, 0); await new Promise(r => setTimeout(r, load.touch ? 24 : 0)); } };
+  const rehearse = async (name, moments) => { const s = scenes[name]; if (plain || calm || !s?.ready) return; for (const m of moments) { if (performance.now() - start > patience || !LOADER.covered) return; s.update(m, 0); await new Promise(r => setTimeout(r, load.touch ? 24 : 0)); } };
   LOADER.step(.3); await ready('street'); await rehearse('street', [.3, .5, .68, .95, 1.1, 1.25, Street.HOLD, 1.5, 0]); paint(0);
-  if (load.touch && !calm && !plain && scenes.street?.ready && scenes.street.gauge() && !load.slow) load.ease();
+  if (load.touch && !calm && !plain && scenes.street?.ready && (!LOADER.covered || scenes.street.gauge()) && !load.slow) load.ease();
+  // (A loading screen that has given up waiting says enough: that phone is slow. And what is on show is left alone.)
+  // The name breaks up once behind the loading screen, so that the first real scroll doesn't have to wait for it.
+  if (load.touch && !calm && !plain && LOADER.covered) { for (const t of [.2, .5]) { shatter.draw(t, 0, THEME); await new Promise(r => setTimeout(r, 40)); } shatter.draw(0, 0, THEME); }
   LOADER.step(.85);
   // The projects are built while the tower's lights come on, so that nobody waits for them.
   await LOADER.launch(() => { ink = draft ? -.12 : 1; then = performance.now(); paint(0); }, () => ready('exhibit'));

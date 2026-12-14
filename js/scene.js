@@ -592,7 +592,7 @@
       const car = this.car;
       const x = parked ? -54 * Math.pow(1 - ride, 2.4) + this.driven(p) : (way % (run * 2)) - run + 130 * Math.pow(span(p, 0.4, 0.57), 2);
       car.roll(parked ? (this.was === undefined ? 0 : x - this.was) : dt * speed); this.was = parked ? x : undefined;
-      car.position.x = x; car.shell.position.y = parked ? 0 : Math.sin(this.time * 7) * 0.008; car.shell.rotation.z = parked ? -0.011 * Math.sin(Math.PI * span(ride, 0.55, 1)) : 0;
+      car.position.x = x; this.ride(car, x, parked, dt, p);
       // It unlocks with two blinks of the lamps and the strips on the mirrors, which blink again as it pulls out
       const blink = Math.pow(Math.sin(Math.PI * 2 * span(p, ...UNLOCK)), 2); car.brightness((dark ? 1 : 0.6) * (1 + 2.2 * blink));
       car.signal(Math.max(blink, p > SHUT[1] && p < DRIVE[1] - 0.1 ? Math.round(this.time * 1.5 % 1) : 0));
@@ -618,8 +618,25 @@
       }
       // On slow phones the small parts of the wheels are left out as long as the car is far away.
       if (load.slow && (this.plainer !== this.car || this.away !== p < .6)) { this.plainer = this.car; this.away = p < .6; for (const w of this.car.wheels) for (const m of w.children) if (!m.castShadow) m.visible = !this.away; }
-      this.renderer.shadowMap.autoUpdate = (!wet && p < 1.1) || (p > SHUT[0] && (!load.level || this.turn % (1 + load.level) === 0)); // while you get in, nothing that casts a shadow moves
+      this.renderer.shadowMap.autoUpdate = (!wet && p < 1.1 || p > SHUT[0]) && ((!load.level || this.turn % (1 + load.level) === 0)); // while you get in, nothing that casts a shadow moves
       this.renderer.render(this.scene, this.camera); this.renderer.shadowMap.autoUpdate = true;
+    }
+
+    /* How the body sits on its springs. Its nose dips as the car brakes and lifts as it pulls away, and it settles with one soft swing.
+       The brake lights, the spoiler and the front wheels follow too. Only differences between pictures count, so it stays calm however jumpily someone scrolls. */
+    ride(car, x, parked, dt, p) {
+      const S = this.sway, swap = S?.car !== car || S.parked !== parked; if (swap) this.sway = { car, parked, x, v: parked ? 0 : 5.2, push: 0, nose: 0, turn: 0, stop: S ? S.stop : 0, wing: S && S.car === car ? S.wing : parked ? 0 : 1 };
+      const s = this.sway; if (dt <= 0) { car.stop(s.stop); car.aero(s.wing); return; }
+      const toward = (a, b, rate) => a + (b - a) * (1 - Math.exp(-dt * rate)), v = parked ? toward(s.v, clamp((x - s.x) / dt, -60, 60), 9) : 5.2, push = clamp((v - s.v) / dt, -22, 22); s.x = x; s.v = v;
+      s.push = toward(s.push, push, 10);
+      for (let i = 0; i < 2; i++) { const h = dt / 2; s.turn += ((s.push * .0007 - s.nose) * 95 - s.turn * 11) * h; s.nose += s.turn * h; } // a damped spring, in two steps to stay steady
+      car.shell.rotation.z = clamp(s.nose, -.013, .013) * (1 - ease(span(p, 1.4, 1.52))); // level again by the time the camera meets the screen
+      car.shell.position.y = parked ? 0 : Math.sin(this.time * 7) * 0.008;
+      // Braking shows while it slows down, and for a moment after it has stopped
+      const held = parked && p < .9 && (s.push < -1.2 || Math.abs(v) < 2.5 && span(p, ...ARRIVE) > .5 && p < .85); car.stop(s.stop = toward(s.stop, held ? 1 : 0, held ? 16 : 5));
+      car.aero(s.wing = toward(s.wing, Math.abs(v) > 4 ? 1 : 0, 2.2));
+      // Parked with the front wheels turned a little; they are straight again before it sets off
+      car.steer(parked ? .3 * ease(span(p, .72, .85)) * (1 - ease(span(p, SHUT[0], SHUT[1]))) : 0);
     }
 
     // How far down the screen the horizon is, from 0 to 1, so the sky behind can meet it.

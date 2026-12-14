@@ -140,6 +140,8 @@
 
       // Surroundings: road, kerbs, lamps, trees, skyline
       const all = { pos: [], nor: [], col: [], edges: [], mat: [], runs: [] }, put = (parts, x = 0, z = 0) => { const m = K.compile(parts, pal, x, z); for (const k in all) for (const v of m[k]) all[k].push(v); };
+      // The cranes are made of hundreds of small bars, so they are put together a handful at a time.
+      const slowly = function* (parts) { const m = { pos: [], nor: [], col: [], edges: [], mat: [], runs: [] }; for (let i = 0; i < parts.length; i += 40) { const some = K.compile(parts.slice(i, i + 40), pal); for (const k in m) for (const v of some[k]) m[k].push(v); yield; } return m; };
       const lamps = [];
       for (const x of [-18, -5.6, 7.4, 20]) { put(scenery.lamp(), x, 5); lamps.push([x, 4.32, 6.05]); }
       for (const [x, z, s] of [[-21, -2, 1.3], [10.5, 1.5, 1.25], [15, -4, 1.6], [20, 1, 1.2], [26, -3, 1.7], [12, -9, 1.5]]) put(scenery.acacia(s), x, z);
@@ -157,7 +159,7 @@
       for (let i = 0; i < 5; i++) yard.box(4.6, 0.22, 0.24, i % 2 ? 'accent' : 'stone', -7.2 + (i % 2) * 0.1, (i >> 1) * 0.24, 2.6 + (i % 2) * 0.36);
       for (const x of [-9.6, -8.2, 6.3]) { yard.box(0.5, 0.05, 0.5, 'dark', x, 0, 4.9); yard.cyl(0.19, 0.62, 'car', x, 0.05, 4.9, 16, 0.04); yard.cyl(0.135, 0.12, 'paper', x, 0.28, 4.9, 16, 0.11); }
       put(yard.parts); yield; solid(all, city); yield;
-      const base = kit(); base.box(3, 0.5, 3, 'stone', MAST[0], 0, MAST[1]); lattice(base, [MAST[0], 0.5, MAST[1]], JIB - 0.5, 1.3, 'y', crane); solid(K.compile(base.parts, pal), city);
+      const base = kit(); base.box(3, 0.5, 3, 'stone', MAST[0], 0, MAST[1]); lattice(base, [MAST[0], 0.5, MAST[1]], JIB - 0.5, 1.3, 'y', crane); yield; solid(yield* slowly(base.parts), city);
 
       yield;
       const ground = new T.Mesh(new T.PlaneGeometry(500, 500).rotateX(-Math.PI / 2), K.cutMaterial(city, { ground: theme.ground, mirror: this.mirror }));
@@ -168,7 +170,7 @@
       const top = kit(); lattice(top, [-8, 0.9, 0], 32, 0.95, 'x', crane);
       top.box(1.9, 1.5, 1.6, 'dark', 0, -0.4, 0); top.box(1.4, 1, 0.1, 'glass', 0.6, -0.3, 1.2); top.box(1.5, 1.4, 1.1, crane, 0.6, -0.5, 0.75);
       top.box(2.6, 1.9, 1.5, 'stone', -7, 0.2, 0); top.rod([0, 1.4, 0], [0, 5, 0], 0.12, crane); top.rod([0, 5, 0], [15, 1.4, 0], 0.05, crane); top.rod([0, 5, 0], [-7.4, 1.4, 0], 0.05, crane); top.rod([0, 5, 0], [8, 1.4, 0], 0.05, crane);
-      this.jib = new T.Group(); this.jib.position.set(MAST[0], JIB, MAST[1]); this.scene.add(this.jib); yield; solid(K.compile(top.parts, pal), city, this.jib);
+      this.jib = new T.Group(); this.jib.position.set(MAST[0], JIB, MAST[1]); this.scene.add(this.jib); yield; solid(yield* slowly(top.parts), city, this.jib);
       yield; const metal = this.metal = new T.MeshStandardMaterial({ color: theme.buildings.dark, roughness: 0.4, metalness: 0.6, envMap: this.env });
       this.trolley = new T.Mesh(new T.BoxGeometry(1.1, 0.35, 1.2), metal); this.trolley.position.y = 0.3; this.jib.add(this.trolley);
       this.cable = new T.Mesh(new T.CylinderGeometry(0.035, 0.035, 1, 6).translate(0, -0.5, 0), metal);

@@ -14,7 +14,7 @@
   const deck = curve([[-2.25, .69], [-2.22, .77], [-2.14, .826], [-2, .862], [-1.75, .9], [-1.4, .93], [-.8, .925], [0, .9], [.7, .885], [1.02, .862], [1.4, .795], [1.7, .712], [1.93, .622], [2.08, .54], [2.17, .462], [2.205, .4]]);
   const wing = curve([[-2.25, .68], [-2.21, .755], [-2.1, .822], [-1.9, .882], [-1.55, .932], [-1.2, .945], [-.8, .908], [-.35, .868], [.2, .856], [.75, .868], [1.1, .895], [1.38, .9], [1.6, .868], [1.8, .794], [1.95, .7], [2.08, .585], [2.17, .48], [2.205, .415]]);
   const width = curve([[-2.25, .58], [-2.215, .705], [-2.13, .8], [-1.98, .868], [-1.7, .92], [-1.205, .936], [-.75, .89], [-.2, .86], [.4, .86], [.85, .886], [1.245, .91], [1.6, .894], [1.82, .842], [1.98, .764], [2.1, .65], [2.18, .505], [2.205, .4]]);
-  const under = curve([[-2.25, .46], [-2.18, .36], [-2, .25], [-1.6, .18], [-1.2, .155], [0, .145], [1.5, .145], [2.02, .15], [2.15, .175], [2.205, .22]]);
+  const under = curve([[-2.25, .27], [-2.19, .235], [-2, .195], [-1.6, .165], [-1.2, .155], [0, .145], [1.5, .145], [2.02, .15], [2.15, .175], [2.205, .22]]);
   // Cabin: one arc, highest just above the driver, falling all the way to the tail.
   const roof = curve([[-2.16, .79], [-2, .872], [-1.75, .968], [-1.4, 1.088], [-1.05, 1.188], [-.65, 1.268], [-.28, 1.308], [.02, 1.316], [.25, 1.295], [.46, 1.216], [.72, 1.06], [1.02, .87]]);
   const waist = curve([[-2.16, .46], [-1.7, .585], [-1.25, .665], [-.7, .73], [-.1, .757], [.36, .746], [.76, .694], [1.02, .57]]);
@@ -46,6 +46,8 @@
   const tools = `
     uniform float uSpy;
     float rbox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
+    float dOuter(vec3 m){ return rbox(vec2(abs(m.z) - .56 + (m.y - .33) * .25, m.y - .325), vec2(.175, .082), .04); }
+    float dMiddle(vec3 m){ return rbox(vec2(m.z, m.y - .262), vec2(.31, .04), .028); }
     float fill(float d, float px){ return 1. - smoothstep(0., px, d); }
     vec3 lamp(vec3 m){ vec3 LAMP = mix(vec3(1.83, .722, .622), vec3(1.8300, 0.7495, 0.6600), uSpy), LN = normalize(mix(vec3(.8205, .5222, .2327), vec3(0.5001, 0.8651, -0.0390), uSpy)), q = vec3(m.xy, abs(m.z)) - LAMP, r = normalize(cross(vec3(0., 1., 0.), LN)), t = cross(LN, r); return vec3(dot(q, r) / mix(.112, .098, uSpy), dot(q, t) / mix(.138, .172, uSpy), dot(q, LN)); }
     float lampEdge(vec3 m){ vec3 l = lamp(m); return abs(l.z) < .2 && m.x > 1.6 ? length(l.xy) - 1. : 9.; }
@@ -74,6 +76,7 @@
       float top = smoothstep(.95, 1.15, m.x) * (1. - smoothstep(1.75, 1.95, m.x)) * step(.5, m.y);
       h -= .007 * exp(-pow((az - mix(.34, .22, smoothstep(1., 1.95, m.x))) / .05, 2.)) * top;
       float l = lampEdge(m); h += .016 * sqrt(max(0., -l)) - .006 * exp(-l * l / .004);
+      h += .008 * (1. - smoothstep(-.006, .004, rbox(m.xy - vec2(-.3, .748), vec2(.104, .016), .014))) * side;
       float d = seams(m); h -= .0045 * exp(-d * d / .00003);
       return h;
     }
@@ -85,8 +88,9 @@
     float seat(vec2 p, float lean){ p.x += (p.y - .6) * lean; float back = rbox(p - vec2(0., .82), vec2(.075, .21), .05), head = rbox(p - vec2(.005, 1.07), vec2(.045, .06), .035); return min(back, head); }`;
 
   const slats = `
-      vec2 gr = grille(m); float open = step(.8, m.y) * fill(gr.x, px), slat = open * smoothstep(.3, .45, gr.y);
-      trim = max(trim, open); chrome = max(chrome, slat * .3);`;
+      // Black blades with a bright edge over a dark shaft, which shows between them
+      vec2 gr = grille(m); float open = step(.8, m.y) * fill(gr.x, px), fine = smoothstep(.004, .016, px), blade = mix(smoothstep(.34, .42, gr.y), .7, fine), rim = exp(-pow((gr.y - .46) / .07, 2.)) * (1. - fine), sunk = smoothstep(0., -.02, gr.x);
+      trim = max(trim, open); paint = mix(paint, (vec3(.004) + vec3(.034, .035, .042) * blade + vec3(.16, .165, .19) * rim) * 20. * mix(.35, 1., sunk), open);`;
   /* With a cabin inside, the car comes apart: uPart 1 is the body without the driver's door and with the cabin hollowed out,
      2 is the door alone and 3 the lining seen from inside. 0 is the whole car. */
   const body = `
@@ -102,9 +106,11 @@
       float sill = 1. - smoothstep(.205, .205 + px, m.y);
 
       // Nose: two wide intakes with a daytime running light along the top, and a slim one between them
-      float outer = front * fill(rbox(vec2(az - .56 + (m.y - .33) * .25, m.y - .325), vec2(.175, .082), .04), px);
-      float middle = front * fill(rbox(vec2(az, m.y - .262), vec2(.31, .04), .028), px);
-      float bars = smoothstep(.55, .75, abs(fract(m.y / .034) - .5) * 2.);
+      float outer = front * fill(dOuter(m), px), middle = front * fill(dMiddle(m), px);
+      // Look into them: three blades with a light upper edge, an upright in the middle of each, and further back the fins of the radiator
+      vec3 ray = normalize(m - vC), d1 = m + ray * .03 / max(.3, -ray.x), d2 = m + ray * .075 / max(.3, -ray.x); float calmer = smoothstep(.005, .014, px);
+      float by = fract((d1.y - .262) / .038 + .5) - .5, slab = fill(abs(by) - .2, px / .038), lid = fill(abs(by - .14) - .07, px / .038), post = fill(abs(abs(d1.z) - .56) - .007, px), fins = mix(step(.45, fract(d2.z / .011)), .5, calmer);
+      vec3 pit = max(vec3(.02, .021, .026) * fins * step(min(dOuter(d2), dMiddle(d2)), 0.), (vec3(.035, .036, .043) * max(slab, post) + vec3(.1, .105, .125) * lid) * step(min(dOuter(d1), dMiddle(d1)), 0.)) + .004;
       float strip = front * fill(rbox(vec2(az - .565 + (m.y - .33) * .25, m.y - .392), vec2(.145, .0085), .008), px);
 
       // Tail: one band of light from wing to wing, slim outlets at the corners and a black diffuser
@@ -116,10 +122,10 @@
 
       trim = max(max(sill, under), max(max(outer, middle), max(diffuser, outlet)));
       paint *= 1. - .95 * gap; trim = max(trim, gap); paint *= 1. - .2 * handle;
-      paint = mix(paint, vec3(.5, .52, .56) * bars * .25, max(outer, middle));
+      paint = mix(paint, pit * 20., max(outer, middle)); // trim takes a twentieth of it
       ${slats}
       glass = max(glass, band);
-      glow += vec3(1., .03, .025) * band * (core * 4.4 + .1 + exp(-abs(m.y - .728) * 60.) * .5) + vec3(.6, .01, .01) * mirror;
+      glow += vec3(1., .03, .025) * band * (core * (4.4 + 4. * uStop) + .1 + uStop * .55 + exp(-abs(m.y - .728) * 60.) * .5) + vec3(.6, .01, .01) * mirror;
       glow += uLamp * strip * 3.2; trim = max(trim, strip);
 
       // Headlamps: a clear round lens in a thin ring, with four points of light around the projector
@@ -160,7 +166,9 @@
         float t = (.58 - m.x) / ray.x; if (t > 0. && t < far) { vec3 q = m + ray * t; cabinLight += vec3(.25, .4, 1.) * (1. - smoothstep(.004, .016, abs(q.y - .9))) * step(abs(q.z), .6) * .3 * uNight; }
         t = (.42 - m.x) / ray.x; if (t > 0. && t < far) { vec3 q = m + ray * t; cabinLight += vec3(.03) * (1. - smoothstep(.014, .024, abs(length(q.yz - vec2(.9, .34)) - .15))); }
         glow += cabinLight * glass * (1. - post);
-      }`;
+      }
+      // The third brake light, at the top of the rear screen
+      glow += vec3(1., .04, .03) * rear * uStop * 5. * fill(rbox(vec2(az, m.x + .775), vec2(.12, .006), .005), px);`;
   const own = { tools, pressed: body, key: 'car911-' };
 
   /* ---------- small parts ---------- */
@@ -174,6 +182,14 @@
     for (const [x, y] of [[128, 62], [0, 134]]) for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? '#16161c' : '#b3202a'; g.fillRect(x, y + i * 12, 128, 12); }
     g.fillStyle = '#d9ad45'; g.fillRect(40, 30, 176, 30); g.fillStyle = '#16161c'; g.font = '800 27px Archivo, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, 128, 48); g.restore();
     const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t;
+  }
+
+  // The same shield as a shape of its own, for the bonnet
+  function emblem(high) {
+    const s = new T.Shape(), k = high / 216, at = (x, y) => [(x - 128) * k, (128 - y) * k], q = 1.04, X = v => 128 + (v - 128) * q;
+    s.moveTo(...at(X(50), X(36))); s.quadraticCurveTo(...at(128, X(20)), ...at(X(206), X(36))); s.bezierCurveTo(...at(X(212), X(148)), ...at(X(180), X(206)), ...at(128, X(236))); s.bezierCurveTo(...at(X(76), X(206)), ...at(X(44), X(148)), ...at(X(50), X(36)));
+    const g = new T.ExtrudeGeometry(s, { depth: .003, bevelEnabled: true, bevelSize: .0014, bevelThickness: .0022, bevelSegments: 3, curveSegments: 18 }), p = g.attributes.position, uv = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, .5 + p.getX(i) / k / 256, .5 + p.getY(i) / k / 256); return g;
   }
 
   // Where a rounded rectangle of 2 by 2 has its edge, in the direction `a`. The higher n, the squarer.
@@ -195,14 +211,16 @@
   function pod(s, a0, a1) {
     const pos = [], index = [], R = 26, C = 44;
     for (let i = 0; i <= R; i++) for (let j = 0; j <= C; j++) pos.push(...podAt(s, Math.sin(i / R * Math.PI / 2), a0 + (a1 - a0) * j / C));
-    for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) { const a = i * (C + 1) + j, b = a + C + 1; s > 0 ? index.push(a, a + 1, b, b, a + 1, b + 1) : index.push(a, b, a + 1, b, b + 1, a + 1); }
+    for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) { const a = i * (C + 1) + j, b = a + C + 1; s > 0 ? index.push(a, b, a + 1, b, b + 1, a + 1) : index.push(a, a + 1, b, b, a + 1, b + 1); }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new T.BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setIndex(index); g.computeVertexNormals(); return g;
   }
 
+  // A sheet of nu by nv squares; `f` gives its points for u from -1 to 1 and v from 0 to 1
+  const grid = (nu, nv, f) => { const pos = [], index = []; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { pos.push(...f(i / nu * 2 - 1, j / nv)); if (i < nu && j < nv) { const a = j * (nu + 1) + i, b = a + nu + 1; index.push(a, b, a + 1, a + 1, b, b + 1); } } const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new T.BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setIndex(index); g.computeVertexNormals(); return g; };
+
   // What only the open car has: a low windscreen, the cover's bulkhead, two exhausts that come out on top, a wing, and seats to see from afar.
-  function spyder({ add, mats, make, car, shell }) {
+  function spyder({ add, mats, make, car, shell, aero }) {
     const at = (u, v) => { const x = 1 - .29 * u * u + (.39 - .1 * u * u - (1 - .29 * u * u)) * v, z = u * (.7 - .13 * v); return [x, (skinAt(1 - .29 * u * u, u * .7) - .015) * (1 - v) + (1.228 - .05 * u * u) * v + .05 * Math.sin(Math.PI * v), z]; };
-    const grid = (nu, nv, f) => { const pos = [], index = []; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { pos.push(...f(i / nu * 2 - 1, j / nv)); if (i < nu && j < nv) { const a = j * (nu + 1) + i, b = a + nu + 1; index.push(a, b, a + 1, a + 1, b, b + 1); } } const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new T.BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setIndex(index); g.computeVertexNormals(); return g; };
     const tube = (points, r, m, n = 60) => add(new T.TubeGeometry(new T.CatmullRomCurve3(points.map(p => new T.Vector3(...p)), false, 'centripetal'), n, r, 10), m);
     car.pane = add(grid(28, 10, at), make({ color: 0x9fb6e8, metalness: .2, roughness: .03, transparent: true, opacity: .16, depthWrite: false, side: T.DoubleSide, envMapIntensity: 2.2 })); car.pane.userData.clear = true; car.pane.renderOrder = 2;
     const edge = []; for (let i = 0; i <= 8; i++) edge.push(at(-1, i / 8)); for (let i = 1; i < 14; i++) edge.push(at(-1 + i / 7, 1)); for (let i = 8; i >= 0; i--) edge.push(at(1, i / 8)); tube(edge, .0165, mats.gloss, 140);
@@ -213,22 +231,31 @@
     for (const z of [-.13, .13]) {
       const y = skinAt(-1.16, z) + .035, pipe = g => g.rotateZ(Math.PI / 2 - .5).translate(-1.2, y + .012, z);
       add(pipe(new T.CylinderGeometry(.052, .046, .2, 28, 1, true)), mats.pipe); add(pipe(new T.TorusGeometry(.052, .0065, 10, 36).rotateX(Math.PI / 2).translate(0, .1, 0)), mats.alloy); add(pipe(new T.CircleGeometry(.05, 24).rotateX(-Math.PI / 2).translate(0, .03, 0)), mats.dark);
-      add(new T.BoxGeometry(.2, .16, .02).rotateZ(.25).translate(-1.98, .96, z * 3.6), mats.gloss);
+      const leg = new T.Shape(); [[-1.9, .74], [-2.02, .74], [-2.13, 1.03], [-2.0, 1.045]].forEach(([x, y], i) => i ? leg.lineTo(x, y) : leg.moveTo(x, y)); add(new T.ExtrudeGeometry(leg, { depth: .012, bevelEnabled: true, bevelSize: .004, bevelThickness: .003, bevelSegments: 2 }).translate(0, 0, z * 3.6 - .006), mats.gloss, aero);
     }
     // The wing, a thin blade that is deeper in the middle
-    add(grid(30, 14, (u, v) => { const a = v * Math.PI * 2, c = .15 * (1 - .25 * u * u); return [-2.07 + .06 * u * u + Math.cos(a) * c, 1.05 - .02 * u * u + Math.sin(a) * .013 - Math.cos(a) * .03, -u * .84]; }), mats.paint);
-    for (const z of [-.85, .85]) add(new T.BoxGeometry(.27, .085, .012).translate(-2.03, 1.025, z), mats.gloss);
+    add(grid(30, 14, (u, v) => { const a = v * Math.PI * 2, c = .15 * (1 - .25 * u * u); return [-2.07 + .06 * u * u + Math.cos(a) * c, 1.05 - .02 * u * u + Math.sin(a) * .013 - Math.cos(a) * .03, -u * .84]; }), mats.paint, aero);
+    for (const z of [-.85, .85]) { const end = new T.Shape(); end.moveTo(-1.84, 1.06); end.quadraticCurveTo(-1.86, .985, -1.95, .965); end.lineTo(-2.2, .955); end.quadraticCurveTo(-2.225, 1.02, -2.2, 1.095); end.closePath(); add(new T.ExtrudeGeometry(end, { depth: .008, bevelEnabled: true, bevelSize: .004, bevelThickness: .003, bevelSegments: 2 }).translate(0, 0, z - .004), mats.gloss, aero); }
     // Air intakes on the hips
     for (const z of [-1, 1]) add(new T.BoxGeometry(.3, .022, .09).rotateZ(-.04).translate(-.78, skinAt(-.78, .8) - .004, z * .805), mats.gloss);
     const far = car.far = new T.Group(), tan = make({ color: 0x2b2c36, roughness: .6, side: T.DoubleSide }), black = make({ color: 0x121218, roughness: .9, side: T.BackSide }), slab = COCKPIT.slab; shell.add(far);
     add(new T.BoxGeometry(1.36, .62, 1.42).translate(.06, .56, 0), black, far); add(slab(.16, .13, 1.3, .05, .02).translate(.6, .87, 0), mats.dark, far);
-    for (const z of [-.375, .375]) { add(slab(.1, .8, .44, .05, .03).rotateZ(.22).translate(-.5, .8, z), tan, far); add(slab(.5, .13, .46, .05, .03).translate(-.2, .42, z), tan, far); }
+    // Seats like the ones inside, with few triangles: a cushion and a back with bolsters that narrow into the headrest
+    const wide = [[0, .2], [.12, .235], [.6, .235], [.72, .2], [.82, .13], [.97, .12], [1, .1]], at1 = (list, t) => { let i = 1; while (i < list.length - 1 && t > list[i][0]) i++; const [a, b] = [list[i - 1], list[i]]; return a[1] + (b[1] - a[1]) * Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0]))); };
+    for (const z of [-.375, .375]) {
+      const shape = (u, v, front) => { const w = at1(wide, v), k = Math.abs(u), up = .42 + v * .8, lean = -.4 - v * .13; return [lean + (front ? .05 + .09 * Math.pow(k, 3) * (1 - v) * (k < .98 ? 1 : .4) : -.05 * (1 - k * k * k)), up, z + u * w]; };
+      add(grid(10, 12, (u, v) => shape(u, v, true)), tan, far); add(grid(8, 10, (u, v) => shape(u, v, false)), tan, far);
+      add(grid(10, 8, (u, v) => [-.46 + .54 * v, .44 + .03 * v + .075 * Math.pow(Math.abs(u), 3) * (1 - .5 * v) - .06 * Math.pow(Math.max(0, v - .8) * 5, 2), z + u * .24]), tan, far); add(slab(.54, .1, .47, .04, .03).translate(-.19, .39, z), tan, far);
+    }
     add(new T.TorusGeometry(.17, .016, 8, 32).rotateY(Math.PI / 2).rotateZ(-.38).translate(.27, .84, .375), mats.gloss, far); P.weld(far);
   }
 
   const shapes = {};
+  // The frame round the glass of such a mirror
+  const rim = s => new T.TubeGeometry(new T.CatmullRomCurve3(Array.from({ length: 48 }, (_, i) => new T.Vector3(...podAt(s, 0, i / 48 * Math.PI * 2, .985))), true), 120, .0052, 8, true);
+
   window.CAR911 = {
-    looking,
+    looking, pod, rim, // also for the mirrors of js/car.js
     // A phone gets a little more than half the triangles; on a screen that small nobody can tell.
     // `cabin` is what stands on the body: the roof with its windows, or the cover behind the seats of the open car.
     shapes(open = false, fine = SCENE.kit.load.touch ? .74 : 1) {
@@ -241,14 +268,14 @@
     build(...all) { const steps = this.raise(...all); let s; do s = steps.next(); while (!s.done); return s.value; },
     // The same in steps, with a pause at each `yield`, for when the page is in use
     *raise(u, theme, env, lineMat, cabin, open = false) {
-      const tone = theme => open ? theme.spyder || '#ffc400' : theme.car || theme.accent, calm = theme => open ? '#1d1e26' : theme.caliper || '#1f63ff', name = open ? '918' : '911';
+      const tone = theme => open ? theme.spyder || '#ffc400' : theme.car || theme.accent, calm = theme => open ? '#b7e51c' : theme.caliper || '#1f63ff', name = open ? '918' : '911';
       const car = new T.Group(), shell = new T.Group(); car.add(shell); shell.scale.setScalar(SCALE);
-      const night = { value: 1 }, split = { value: open ? 1 : 0 }, make = (o, marks, part = split) => P.material({ envMap: env, envMapIntensity: 1.25, ...o }, u, marks, marks && { uLamp: { value: new T.Color('#eaf1ff') }, uNight: night, uPart: part, uSpy: { value: open ? 1 : 0 } }, own);
+      const night = { value: 1 }, stop = { value: 0 }, split = { value: open ? 1 : 0 }, make = (o, marks, part = split) => P.material({ envMap: env, envMapIntensity: 1.25, ...o }, u, marks, marks && { uLamp: { value: new T.Color('#eaf1ff') }, uNight: night, uStop: stop, uPart: part, uSpy: { value: open ? 1 : 0 } }, own);
       const paint = { color: tone(theme), metalness: open ? .35 : .6, roughness: .33, clearcoat: 1, clearcoatRoughness: .025 };
       const mats = {
         rubber: make({ color: 0x0c0c0e, roughness: .86 }), alloy: make({ color: 0xdfe2ea, metalness: .95, roughness: .24 }), gun: make({ color: 0x23242b, metalness: .8, roughness: .34 }),
         dark: make({ color: 0x08080a, roughness: .55, side: T.DoubleSide }), steel: make({ color: 0x9a9ca4, metalness: 1, roughness: .34 }), gloss: make({ color: 0x07070a, roughness: .2, clearcoat: 1 }), well: make({ color: 0x030304, roughness: 1, side: T.DoubleSide, envMapIntensity: .05 }),
-        caliper: make({ color: calm(theme), roughness: .35, clearcoat: 1 }), paint: make(paint), pipe: make({ color: 0x8d9099, metalness: 1, roughness: .22, side: T.DoubleSide }), badge: make({ map: crest(name), roughness: .25, clearcoat: 1 })
+        caliper: make({ color: calm(theme), roughness: .35, clearcoat: 1 }), paint: make(paint), pipe: make({ color: 0x8d9099, metalness: 1, roughness: .22, side: T.DoubleSide }), script: make({ color: 0xe3e7f2, metalness: .3, roughness: .3, side: T.DoubleSide }), badge: make({ map: crest(name), roughness: .25, clearcoat: 1 })
       };
       const { body: hull, cabin: top } = CAR911.shapes(open), coats = [mats.paint, make(paint, body), open ? mats.paint : make(paint, cabinMarks)];
       const add = (g, m, into = shell) => { const o = new T.Mesh(g, m); into.add(o); return o; };
@@ -264,18 +291,13 @@
         const n = hit.face.normal.clone(); if (n.dot(ray.ray.direction) > 0) n.negate(); n.z = 0; n.normalize();
         const right = new T.Vector3(0, 1, 0).cross(n).normalize(), o = add(g, m); o.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(right, n.clone().cross(right), n)); o.position.copy(hit.point).addScaledVector(n, lift);
       };
-      stick(new T.CircleGeometry(.036, 36), mats.badge, [2.0, 2, 0], [0, -1, 0], .004);
-      const tag = document.createElement('canvas'); tag.width = 256; tag.height = 60;
-      const c = tag.getContext('2d'); c.fillStyle = '#e9ecf5'; c.fillRect(0, 0, 256, 60); c.fillStyle = '#10101c'; c.font = '800 46px Archivo, Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('DEV ' + name, 128, 33);
-      const plate = new T.CanvasTexture(tag); plate.colorSpace = T.SRGBColorSpace; const plateMat = make({ map: plate, roughness: .5 });
+      stick(emblem(.088), mats.badge, [1.985, 2, 0], [0, -1, 0], open ? .004 : .001);
+      const plateMat = make({ map: P.plate('DEV ' + name), roughness: .5 });
       stick(new T.PlaneGeometry(.46, .108), plateMat, [-4, .575, 0], [1, 0, 0], .012); stick(new T.PlaneGeometry(.38, .08), plateMat, [4, .352, 0], [-1, 0, 0], .02);
 
       yield;
       // Wheel wells and floor, so nothing shows through the arches
-      for (const x of AXLES) for (const s of [-1, 1]) {
-        add(new T.CylinderGeometry(ARCH + .004, ARCH + .004, .46, 44, 1, true, Math.PI * .5 - .25, Math.PI + .5).rotateX(Math.PI / 2).rotateZ(Math.PI / 2).translate(x, TYRE, s * .675), mats.well);
-        add(new T.CircleGeometry(ARCH + .02, 32).translate(x, TYRE, s * .46), mats.well);
-      }
+      const skin = P.surface(x => bodySection(x, open ? SPYDER : COUPE)); P.arches(skin, AXLES, ARCH, add, mats.paint, mats.well); yield;
       add(new T.BoxGeometry(1.75, .05, 1.46).translate(.02, .19, 0), mats.dark); add(new T.BoxGeometry(.85, .06, .9).translate(1.5, .19, 0), mats.dark); add(new T.BoxGeometry(.85, .06, .9).translate(-1.55, .25, 0), mats.dark);
 
       // Door mirrors: a painted cap over a black base, a strip of indicator light round the outside, and the glass set back in its frame
@@ -283,9 +305,9 @@
       car.mirrors = [];
       for (const s of [-1, 1]) {
         const on = s > 0 ? door : shell, X = .53, Y = .99, Z = s * .905, put = (g, m) => add(g.translate(X, Y, Z), m, on), way = points => new T.CatmullRomCurve3(points.map(p => new T.Vector3(...p)));
-        const seam = -.32, turn = Math.PI * 2, rim = Array.from({ length: 48 }, (_, i) => podAt(s, 0, i / 48 * turn, .985));
+        const seam = -.32, turn = Math.PI * 2;
         put(pod(s, seam, Math.PI - seam), mats.paint); put(pod(s, Math.PI - seam, turn + seam), mats.gloss);
-        put(new T.TubeGeometry(new T.CatmullRomCurve3(rim.map(p => new T.Vector3(...p)), true), 120, .0052, 8, true), mats.gloss);
+        put(rim(s), mats.gloss);
         put(new T.TubeGeometry(way(Array.from({ length: 16 }, (_, i) => podAt(s, .06 + i / 15 * .82, seam * .8, 1.012))), 40, .0036, 8), amber);
         // The foot: one slim arm that widens towards the door
         add(new T.TubeGeometry(way([[0, .872, s * .775], [0, .9, s * .81], [0, .925, s * .85], [0, .95, s * .885]]), 24, .0115, 12).scale(2.5, 1, 1).translate(.6 - 0, 0, 0), mats.gloss, on);
@@ -293,21 +315,27 @@
         car.mirrors.push({ glass, wide: 512, high: 272, fov: 23, turn: 0 });
         // Splitter, side blade, oval exhaust and windscreen wiper
         add(new T.BoxGeometry(1.66, .022, .07).translate(.02, .15, s * .845), mats.gloss);
-        add(new T.CylinderGeometry(.05, .05, .16, 32, 1, true).rotateZ(Math.PI / 2).scale(1, .82, 1.45).translate(-2.14, .36, s * .34), mats.pipe);
-        add(new T.TorusGeometry(.05, .006, 10, 40).rotateY(Math.PI / 2).scale(1, .82, 1.45).translate(-2.22, .36, s * .34), mats.alloy); add(new T.CircleGeometry(.05, 28).rotateY(-Math.PI / 2).scale(1, .82, 1.45).translate(-2.1, .36, s * .34), mats.dark);
+        add(new T.CylinderGeometry(.05, .05, .16, 32, 1, true).rotateZ(Math.PI / 2).scale(1, .82, 1.45).translate(-2.24, .335, s * .34), mats.pipe);
+        add(new T.TorusGeometry(.05, .006, 10, 40).rotateY(Math.PI / 2).scale(1, .82, 1.45).translate(-2.32, .335, s * .34), mats.alloy); add(new T.CircleGeometry(.05, 28).rotateY(-Math.PI / 2).scale(1, .82, 1.45).translate(-2.275, .335, s * .34), mats.dark);
       }
       add(new T.BoxGeometry(.3, .014, 1.2).translate(1.97, .162, 0), mats.gloss);
-      for (let i = -2; i <= 2; i++) add(new T.BoxGeometry(.2, .09, .012).translate(-2.06, .33, i * .085), mats.gloss);
+      for (let i = -2; i <= 2; i++) add(new T.BoxGeometry(.2, .14, .011).translate(-2.21, .315, i * .085), mats.gloss);
+      // The name of the maker between the band of light and the number plate
+      const rump = P.facing(hull.g, -1, 1.95); add(P.lettering('PORSCHE', .03, .034, .0068, (across, up, out) => [rump(.648 + up, across) - .0012 - .0035 * out, .648 + up, across]), mats.script);
+      // Wipers
+      if (!open) { const glassTop = P.surface(cabinSection).top; for (const s of [0, 1]) P.wiper(add, mats, glassTop, [.79 + s * .045, .6 - s * .55], [.85 - s * .02, .03 - s * .5], [.905, .46 - s * .54]); }
       // The trailing edge of the spoiler
-      const lip = []; for (let i = 0; i <= 18; i++) { const z = (i / 9 - 1) * .66, x = -2.1 + z * z * .2, hit = meet([x, 2, z], [0, -1, 0]); if (hit) lip.push(new T.Vector3(x, hit.point.y + .008, z)); }
+      const lip = []; for (let i = 0; i <= 18; i++) { const z = (i / 9 - 1) * .66, x = -2.1 + z * z * .2; lip.push(new T.Vector3(x, skin.top(x, z) + .008, z)); }
       add(new T.TubeGeometry(new T.CatmullRomCurve3(lip), 40, .014, 8), mats.paint);
 
       yield;
-      const wheels = [], wheel = P.wheelSet(mats);
+      const wheels = [], wheel = P.wheelSet(mats, open ? { pairs: 7, start: .1, fan: .78, lock: true } : { pairs: 5, start: .14, fan: .5, lock: true });
       for (const x of AXLES) for (const s of [-1, 1]) {
         const hub = new T.Group(); hub.position.set(x, TYRE, s * (x > 0 ? .768 : .785)); if (s < 0) hub.rotation.y = Math.PI;
         const w = wheel(); w.userData.way = s; hub.add(w);
-        add(new T.TorusGeometry(.172, .034, 10, 18, 1.05).rotateZ(x > 0 ? 2.6 : -.55).scale(1, 1, 1.25), mats.caliper, hub).position.z = .014;
+        for (const g of P.caliper(x > 0, s)) add(g, mats.caliper, hub); P.weld(hub, { keep: [w] });
+        // The rear wheels don't steer, so whatever looks the same at every turn stays with the body, where it is drawn together with the rest.
+        if (x < 0) for (const o of [...hub.children, ...w.children]) if (o !== w && [mats.rubber, mats.steel, mats.dark, mats.caliper].includes(o.material)) { o.position.copy(hub.position); o.rotation.copy(hub.rotation); shell.add(o); }
         shell.add(hub); wheels.push(w); if (x > 0) (car.steering = car.steering || []).push(hub);
       }
 
@@ -318,9 +346,16 @@
 
       P.headlights(car, 3.05, 1.05, .95);
       yield;
-      if (open) spyder({ add, mats, make, car, shell });
+      // The part that rises at speed: the wing of the open car, or the blade in the tail of the coupe. `k` from 0 to 1.
+      const aero = new T.Group(); shell.add(aero);
+      if (open) spyder({ add, mats, make, car, shell, aero });
+      else {
+        const skinned = skin.top; add(grid(28, 10, (u, v) => { const a = v * Math.PI * 2, z = u * .6, x = -2.025 + .035 * u * u + Math.cos(a) * .068; return [x, skinned(x, z) + .0015 + Math.sin(a) * .006, -z]; }), mats.paint, aero);
+        for (const z of [-.3, .3]) add(new T.BoxGeometry(.05, .09, .014).translate(-2, skinned(-2, z) - .058, z), mats.gloss, aero);
+      }
+      car.aero = k => { aero.position.y = open ? -.07 * (1 - k) : .075 * k; aero.rotation.z = 0; };
       yield;
-      shell.traverse(o => { if (o.isMesh && !wheels.includes(o.parent)) o.castShadow = !o.userData.clear; }); { const keep = [...car.mirrors.map(m => m.glass), ...(car.far ? [car.far, car.pane] : [])]; P.weld(shell, { keep }); P.weld(door, { keep }); }
+      shell.traverse(o => { if (o.isMesh && !wheels.includes(o.parent)) o.castShadow = !o.userData.clear; }); { const keep = [...car.mirrors.map(m => m.glass), ...(car.far ? [car.far, car.pane] : [])]; P.weld(shell, { keep }); P.weld(door, { keep }); P.weld(aero); }
       /* Everything that shows once a door of the open car is up: painted edges on the door and round the opening, a rubber seal, the hinge arm,
          a gas strut that draws out as the door rises, and a handle that comes out of its slot first. */
       const raised = () => {
@@ -392,6 +427,7 @@
       car.recolour = theme => { night.value = theme.dark ? 1 : .8; car.brightness(theme.dark ? 1 : .6); mats.caliper.color.set(calm(theme)); for (const m of coats) m.color.set(tone(theme)); };
       car.wheels = wheels; car.roll = d => { for (const w of wheels) w.rotation.z -= w.userData.way * d / (TYRE * SCALE); };
       car.steer = a => { for (const h of car.steering) h.rotation.y = (h.position.z < 0 ? Math.PI : 0) + a; };
+      car.stop = k => { stop.value = k; }; car.aero(1);
       car.signal = k => { amber.emissiveIntensity = k * 3.2; };
       car.brightness = v => { for (const m of car.glare) m.uniforms.uOn.value = v; };
       car.recolour(theme); return car;

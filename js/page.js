@@ -97,9 +97,10 @@
   if (ranked.filter(([, ps]) => ps.length < 2).length % 2) $('.stack ul').lastElementChild.classList.add('lone');
   // On phones the name in the corner leaves as soon as you scroll. A line along the edge shows how far you are, and stands out while you move (css/style.css).
   const line = $('.progress'); let length = 1, still; new ResizeObserver(() => { length = Math.max(1, document.documentElement.scrollHeight - innerHeight); scrolled(); }).observe(document.body);
+  const alone = CSS.supports('animation-timeline: scroll()'); // the browser moves it by itself
   const scrolled = () => {
     document.documentElement.classList.toggle('scrolled', scrollY > 12);
-    const k = 100 * Math.max(0, Math.min(1, scrollY / length)); line.style.setProperty('--k', k.toFixed(2));
+    if (alone) return; const k = 100 * Math.max(0, Math.min(1, scrollY / length)); line.style.setProperty('--k', k.toFixed(2));
   };
   addEventListener('scroll', () => {
     scrolled(); root.classList.add('scrolling');

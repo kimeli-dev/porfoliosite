@@ -66,6 +66,13 @@ html:not(.dark) .progress { --from: #8b84f5; --to: #4b43d6; }
 .progress i::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(var(--from), var(--to)); transform: translateY(calc(var(--k) * 1% - 100%)); transition: transform .18s linear; }
 /* As tall as the line, so that moving it by a percentage follows the end of the colour. */
 .progress b { position: absolute; inset: 0; transform: translateY(calc(var(--k) * 1%)); transition: transform .18s linear; }
+/* Where the browser can, it ties the line to the scroll by itself, without any script. */
+@supports (animation-timeline: scroll()) {
+  .progress i::before { transition: none; animation: line linear both; animation-timeline: scroll(root); }
+  .progress b { transition: none; animation: dot linear both; animation-timeline: scroll(root); }
+}
+@keyframes line { from { transform: translateY(-100%); } to { transform: none; } }
+@keyframes dot { from { transform: none; } to { transform: translateY(100%); } }
 .progress b::before { content: ''; position: absolute; left: 50%; top: 0; width: 7px; height: 7px; margin: -3.5px; border-radius: 50%; background: var(--to); box-shadow: 0 0 8px 1px color-mix(in srgb, var(--from) 70%, transparent); }
 .scrolling .progress { opacity: 1; }
 
@@ -78,7 +85,8 @@ html:not(.dark) .progress { --from: #8b84f5; --to: #4b43d6; }
 .dark .stage.through::after { display: none; }
 .stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; background: var(--field); }
 .stage canvas { position: absolute; inset: 0; }
-.sky { position: absolute; inset: 0; background: linear-gradient(var(--field) calc(var(--low, 70%) - 66%), var(--horizon) var(--low, 70%)); }
+/* Three screens high, with the horizon a third of the way down. js/main.js slides it, which is much cheaper than painting a new gradient. */
+.sky { position: absolute; left: 0; right: 0; top: -100%; height: 300%; background: linear-gradient(var(--field) 11.33%, var(--horizon) 33.33%); transform: translateY(23.33%); will-change: transform, opacity; }
 h1 { position: absolute; left: 0; right: 0; top: clamp(92px, 15vh, 150px); pointer-events: none; }
 /* The name arriving (js/draft.js): outlines drawn in light, and the glass poured in from the left */
 .drafting > :not(.sr, .draft) { -webkit-mask: linear-gradient(102deg, #000 var(--poured), transparent calc(var(--poured) + 22%)); mask: linear-gradient(102deg, #000 var(--poured), transparent calc(var(--poured) + 22%)); }
@@ -88,7 +96,7 @@ h1 { position: absolute; left: 0; right: 0; top: clamp(92px, 15vh, 150px); point
 .guide, .mark { stroke-width: 1.5px; } .guide { opacity: .7; stroke-linecap: butt; }
 /* The name breaking up (js/shatter.js): the glass is gone up to the crack, and the shards are drawn on the canvas */
 .stage .shards { opacity: 1; pointer-events: none; transition: none; }
-.breaking > :not(.sr) { -webkit-mask: linear-gradient(90deg, transparent var(--gone), #000 var(--whole)); mask: linear-gradient(90deg, transparent var(--gone), #000 var(--whole)); }
+.breaking:not(.sharp) > :not(.sr) { -webkit-mask: linear-gradient(90deg, transparent var(--gone), #000 var(--whole)); mask: linear-gradient(90deg, transparent var(--gone), #000 var(--whole)); }
 .clouds i { position: absolute; left: 0; top: 14vh; width: 23vh; height: 6.4vh; border-radius: 99px; background: var(--cloud); opacity: .8; animation: drift 46s linear infinite; }
 .clouds i::before { content: ''; position: absolute; left: 22%; bottom: 30%; width: 46%; aspect-ratio: 1; border-radius: 50%; background: inherit; }
 .clouds i:nth-child(2) { top: 30vh; scale: .72; animation-duration: 64s; animation-delay: -38s; }
@@ -120,6 +128,8 @@ h1 { position: absolute; left: 0; right: 0; top: clamp(92px, 15vh, 150px); point
 .dark .clouds i { background: linear-gradient(color-mix(in srgb, var(--cloud) 70%, #8f88ff), var(--cloud)); filter: blur(1.1vh); opacity: .6; }
 .dark .stage::after { content: ''; position: absolute; inset: auto 0 0; height: 34%; pointer-events: none; background: linear-gradient(transparent, color-mix(in srgb, var(--shade) 62%, transparent)); }
 .stage > .intro, .stage > .story, .stage > .skip { z-index: 1; }
+/* What moves or fades with the scroll gets a layer of its own, so a phone only has to shift it, not paint it again. */
+@media (pointer: coarse) { .moving :is(h1, .sun) { will-change: transform; } .moving .clouds, .moving .intro { will-change: opacity; } }
 
 /* Glass lettering (js/glass.js) */
 .pane { position: absolute; inset: 0; --tint: var(--letters);
@@ -155,12 +165,19 @@ h1 { position: absolute; left: 0; right: 0; top: clamp(92px, 15vh, 150px); point
 .projects { position: relative; padding: 0 max(2vw, 14px); }
 @media (prefers-reduced-motion: no-preference) { :root:not(.flat) .projects { margin-top: -240vh; z-index: 2; } }
 /* They wait out of sight, and come out of the dashboard's screen. --lead is the room for that before the first project. */
-.projects.away { opacity: 0; pointer-events: none; }
+/* In these two states nothing can be pressed. Not with pointer-events: every part of the page inherits that, and working them all out again held a phone up in the middle of the dive. */
+.projects.away { opacity: 0; clip-path: inset(100%); }
+/* On a phone the projects sleep while the street is in view (js/main.js). Their turned letters and cards are layers the browser would otherwise
+   sort through again for every picture, though nobody sees them. The words stay where they are for screen readers. */
+.tower.asleep { visibility: hidden; }
+.projects .asleep .summary i { transform: none !important; -webkit-backface-visibility: visible; backface-visibility: visible; animation: none !important; transition: none !important; }
+.projects .asleep > *, .projects .asleep .tools li { transform: none !important; filter: none !important; transition: none !important; }
+.projects.diving::after { content: ''; position: absolute; inset: 0; z-index: 9; }
 /* On a phone the page itself stands still meanwhile */
 .grip { overflow: hidden; touch-action: none; }
-.projects.diving { background: var(--paper); will-change: transform, clip-path, opacity; pointer-events: none; }
+.projects.diving { background: var(--paper); will-change: transform, clip-path, opacity; }
 /* Blurring what is behind the glass plates would halve the frame rate here */
-.projects.diving * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.diving .screen { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 /* What flies past meanwhile (js/burst.js) */
 .burst { position: fixed; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; } .burst[hidden] { display: none; } .burst canvas { position: absolute; left: 0; top: 0; width: auto; height: auto; transform-origin: 0 0; opacity: 1; transition: none; } .burst .flyer { visibility: hidden; will-change: transform; }
 /* Light that slides over the glass on the way in */
@@ -279,9 +296,9 @@ article ul.details { margin: 26px 0 0; width: 100%; max-width: 27em; }
 .tools li:nth-child(2) { --t: 1; } .tools li:nth-child(3) { --t: 2; } .tools li:nth-child(4) { --t: 3; } .tools li:nth-child(n+5) { --t: 4; }
 /* Text steps in as its building takes over */
 /* The words wait until the page has come out of the car's screen, and then drop into place */
-.moving .projects.hush article > *:not(.summary) { opacity: 0; transform: translateY(34px); filter: blur(6px); transition-delay: 0s; }
-.moving .projects.hush .summary i { transform: translateY(.75em) rotateX(-92deg); opacity: 0; animation: none; transition-delay: 0s; }
-.moving .projects.hush .tools li { transform: scale(.6); opacity: 0; transition-delay: 0s; }
+.moving .projects article.hush > *:not(.summary) { opacity: 0; transform: translateY(34px); filter: blur(6px); transition-delay: 0s; }
+.moving .projects article.hush .summary i { transform: translateY(.75em) rotateX(-92deg); opacity: 0; animation: none; transition-delay: 0s; }
+.moving .projects article.hush .tools li { transform: scale(.6); opacity: 0; transition-delay: 0s; }
 .moving:not(.flat, .swift) article > * { transition: opacity .5s, transform .7s cubic-bezier(.2, .9, .25, 1); }
 .moving:not(.flat, .swift) article:not(.now) > * { opacity: .22; transform: translateX(-36px); }
 .moving:not(.swift) article.now > :nth-child(3) { transition-delay: .07s; }

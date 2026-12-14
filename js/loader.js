@@ -60,7 +60,7 @@ window.LOADER = (function () {
     const reveal = () => { api.covered = false; box.style.pointerEvents = 'none'; try { show(); } finally { release(); } };
     if (still) { reveal(); await box.animate({ opacity: [1, 0] }, { duration: 300, fill: 'forwards' }).finished; return box.remove(); }
     // Never wait long for `during`. If the tower still has floors to come it starts now, or else once the lights are on their way.
-    const work = () => Promise.race([beat().then(beat).then(during).catch(() => {}), wait(document.documentElement.classList.contains('slow') ? 9000 : 2500)]), early = up ? null : work();
+    const work = () => Promise.race([beat().then(beat).then(during).catch(() => {}), wait(api.touch ? 9000 : 2500)]), early = up ? null : work();
     await api.stacked;
     // The top lands, and every light comes on.
     box.classList.add('done'); await Promise.all([wait(420), early || work()]);

@@ -310,7 +310,7 @@
           return [-.47 + .55 * t, .375 + .045 * t + y, z + s * w];
         };
         for (const [f, m] of [[back, bolt], [base, cushion]]) {
-          add(loft(44, 56, (u, v) => f(across(u), v, true), (u, v) => [.5 + across(u) / 2, v]), m, seat); add(loft(18, 40, (u, v) => f(across(u), v, false), (u, v) => [u * .5, v]), open ? weave : soft, seat);
+          add(loft(44, 56, (u, v) => f(across(u), v, true), (u, v) => [.5 - across(u) / 2, v]), m, seat); add(loft(18, 40, (u, v) => f(across(u), v, false), (u, v) => [u * .5, v]), open ? weave : soft, seat);
           for (const s of [-1, 1]) tube(Array.from({ length: 22 }, (_, i) => f(s, .02 + i / 21 * .95, true)), .0042, stitch, seat, 70);
         }
         add(slab(.5, .07, .4, .03, .015).translate(-.2, .3, z), mats.gloss, seat);

@@ -18,9 +18,11 @@ window.Shatter = class {
     const { h1, canvas, letters } = this, stage = canvas.parentNode, W = stage.clientWidth, H = stage.clientHeight;
     const lines = [...h1.querySelectorAll('.rim > g text')], size = parseFloat(lines[0]?.style.fontSize);
     if (!W || !H || !size) return;
-    const dpr = this.dpr = Math.min(devicePixelRatio || 1, 1.5), left = h1.offsetLeft, top = h1.offsetTop;
+    const { touch } = SCENE.kit.load, dpr = this.dpr = Math.min(devicePixelRatio || 1, touch ? 1 : 1.5), left = h1.offsetLeft, top = h1.offsetTop;
     for (const c of [canvas, letters]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
-    this.w = W; this.h = H; this.size = size; this.clean = true;
+    this.w = W; this.h = H; this.size = size; this.clean = true; canvas.style.display = 'none';
+    // Without frosted glass a plain cut does the same as fading each layer of the name, and nothing has to be painted again for it.
+    this.sharp = touch && !/blur/.test(getComputedStyle(h1.querySelector('.pane')).backdropFilter); h1.classList.toggle('sharp', this.sharp); h1.style.clipPath = '';
 
     // A picture of the letters, to cut from. Each line is stretched to the width the real one has.
     const g = letters.getContext('2d', { willReadFrequently: true }); g.scale(dpr, dpr); g.textAlign = 'center';
@@ -32,10 +34,12 @@ window.Shatter = class {
       this.from = Math.min(this.from, x - wide / 2); this.to = Math.max(this.to, x + wide / 2); low = Math.max(low, y + size * 0.25);
     }
     const data = g.getImageData(0, 0, letters.width, letters.height).data;
+    // The same picture where the graphics card can reach it: `letters` is kept ready for reading, and would be sent over again every time.
+    const copy = this.stencil = document.createElement('canvas'); copy.width = letters.width; copy.height = letters.height; copy.getContext('2d').drawImage(letters, 0, 0);
     const inside = (x, y) => { const i = Math.round(x * dpr), j = Math.round(y * dpr); return i >= 0 && j >= 0 && i < letters.width && j < letters.height && data[(j * letters.width + i) * 4 + 3] > 90; };
 
     let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-    const cell = Math.max(7, size / 15), cols = Math.ceil((this.to - this.from) / cell) + 2, rows = Math.ceil((low - top) / cell) + 2, grid = [];
+    const cell = Math.max(7, size / (touch ? 11 : 15)), cols = Math.ceil((this.to - this.from) / cell) + 2, rows = Math.ceil((low - top) / cell) + 2, grid = [];
     for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) grid.push([this.from + (i - 1 + (rnd() - 0.5) * 0.75) * cell, top + (j - 1 + (rnd() - 0.5) * 0.75) * cell]);
     const span = Math.max(1, this.to - this.from), { CROSS, CRACK, HOLD } = Shatter;
     this.shards = [];
@@ -61,13 +65,14 @@ window.Shatter = class {
     h1.classList.toggle('breaking', busy);
     h1.style.visibility = t >= 1 ? 'hidden' : '';
     if (!busy) {
-      if (!this.clean) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, this.canvas.width, this.canvas.height); this.clean = true; }
+      if (!this.clean) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, this.canvas.width, this.canvas.height); this.clean = true; this.canvas.style.display = 'none'; if (this.sharp) h1.style.clipPath = ''; }
       return;
     }
-    this.clean = false; this.time += dt;
+    if (this.clean) this.canvas.style.display = ''; this.clean = false; this.time += dt;
     // The real glass goes where the crack has passed; the shards take over there.
     const across = v => this.from - h1.offsetLeft + v / CROSS * (this.to - this.from);
-    h1.style.setProperty('--gone', across(t - CRACK).toFixed(1) + 'px'); h1.style.setProperty('--whole', across(t).toFixed(1) + 'px');
+    if (this.sharp) h1.style.clipPath = `inset(-60px -60px -60px ${across(t - CRACK / 2).toFixed(1)}px)`;
+    else h1.style.setProperty('--gone', across(t - CRACK).toFixed(1) + 'px'), h1.style.setProperty('--whole', across(t).toFixed(1) + 'px');
 
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     const tint = theme.letters || theme.ink, glint = '#fff', spark = theme.spark || theme.accent;
@@ -88,8 +93,7 @@ window.Shatter = class {
       if (t <= s.crack || t >= s.at) continue;
       add(s.pts, s.x, s.y, 1, 0, 0, 1, s.tone > 0.86 ? glint : tint, Math.min(1, (t - s.crack) / CRACK) * (0.5 + s.tone * 0.4));
     }
-    flush();
-    ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(this.letters, 0, 0, this.letters.width / dpr, this.letters.height / dpr); ctx.globalCompositeOperation = 'source-over';
+    if (groups.size) { flush(); ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(this.stencil, 0, 0, this.letters.width / dpr, this.letters.height / dpr); ctx.globalCompositeOperation = 'source-over'; }
 
     // Loose: lifted by the wind, turning over and catching the light
     for (const s of this.shards) {

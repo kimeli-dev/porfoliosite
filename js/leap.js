@@ -127,6 +127,7 @@
       car.shell.position.y = -sag; for (const h of this.hubs) h.position.y = TYRE + (sag - hang * .13) / SCALE;
       car.shell.rotation.z = t < LAND ? 0 : -.05 * Math.exp(-u * 2.6) * Math.sin(u * 9) - .012 * Math.sin(Math.PI * span(t, .93, REST)); // it rocks, then the nose dips under braking
       car.steer(t < LAND ? .12 * hang : -.42 * Math.sin(Math.PI * span(t, LAND, .95))); // steering into the slide
+      car.stop(still ? 0 : span(t, LAND + .006, LAND + .012) * (1 - span(t, REST + .02, REST + .05))); // on the brakes from the landing until it stands
       // The glow of the headlamps moves with the body on its springs
       for (const i of [2, 3]) { const o = car.lights.children[i]; car.shell.updateMatrix(); o.position.set(3.35 / SCALE, .96 / SCALE, (i === 2 ? -.98 : .98) / SCALE).applyMatrix4(car.shell.matrix); }
       const low = t >= LAND || still; car.shade.visible = low; car.lights.children.forEach((o, i) => { o.visible = i > 1 || low; });
